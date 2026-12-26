@@ -57626,6 +57626,2945 @@ function generateSecurityHeaders(siteUrl) {
 
 /***/ }),
 
+/***/ 2042:
+/***/ ((__unused_webpack___webpack_module__, __webpack_exports__, __nccwpck_require__) => {
+
+/* harmony export */ __nccwpck_require__.d(__webpack_exports__, {
+/* harmony export */   E0: () => (/* binding */ AI_CRAWLERS_INFO),
+/* harmony export */   FM: () => (/* binding */ runAIReadinessChecks),
+/* harmony export */   J6: () => (/* binding */ analyzeEntityExtraction),
+/* harmony export */   YR: () => (/* binding */ analyzeGEO),
+/* harmony export */   bG: () => (/* binding */ analyzeRobotsTxtForAI),
+/* harmony export */   d8: () => (/* binding */ analyzeContentStructure),
+/* harmony export */   g0: () => (/* binding */ analyzeCitationReadiness),
+/* harmony export */   jS: () => (/* binding */ KNOWN_BOTS),
+/* harmony export */   mT: () => (/* binding */ generateAIFriendlyRobotsTxt),
+/* harmony export */   rB: () => (/* binding */ ISSUE_DEFINITIONS),
+/* harmony export */   rl: () => (/* binding */ detectRenderingMode),
+/* harmony export */   z6: () => (/* binding */ calculateLLMSignals)
+/* harmony export */ });
+/* unused harmony exports AI_READINESS_NOTE, checkLlmsTxt, checkAIBotBlocking, checkJSRenderingRatio, visibilityBlocked, generateGEOIssues */
+/* harmony import */ var _chunk_SWTM7CDR_mjs__WEBPACK_IMPORTED_MODULE_1__ = __nccwpck_require__(3103);
+/* harmony import */ var cheerio__WEBPACK_IMPORTED_MODULE_0__ = __nccwpck_require__(2612);
+
+
+// src/audit/checks/ai-bots.ts
+var KNOWN_BOTS = [
+  // Classic search indexes. 88 percent of ChatGPT citations come from the general search index
+  // (Ahrefs, 2026), so these matter for AI answers as much as for organic traffic.
+  {
+    name: "Googlebot",
+    class: "search",
+    robotsTokens: ["googlebot"],
+    userAgent: "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+    loses: "Google Search and AI Overviews"
+  },
+  {
+    name: "bingbot",
+    class: "search",
+    robotsTokens: ["bingbot"],
+    userAgent: "Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)",
+    loses: "Bing and Copilot"
+  },
+  // AI search crawlers: the index each assistant answers from.
+  {
+    name: "OAI-SearchBot",
+    class: "ai-search",
+    robotsTokens: ["oai-searchbot"],
+    userAgent: "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; OAI-SearchBot/1.0; +https://openai.com/searchbot",
+    loses: "ChatGPT search answers"
+  },
+  {
+    name: "Claude-SearchBot",
+    class: "ai-search",
+    robotsTokens: ["claude-searchbot"],
+    userAgent: "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Claude-SearchBot/1.0; +Claude-SearchBot@anthropic.com)",
+    loses: "Claude search results"
+  },
+  {
+    name: "PerplexityBot",
+    class: "ai-search",
+    robotsTokens: ["perplexitybot"],
+    userAgent: "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; PerplexityBot/1.0; +https://perplexity.ai/perplexitybot)",
+    loses: "Perplexity answers"
+  },
+  // User-triggered fetchers: retrieve one page because a user pasted its link or asked about it.
+  {
+    name: "ChatGPT-User",
+    class: "user",
+    robotsTokens: ["chatgpt-user"],
+    userAgent: "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; ChatGPT-User/1.0; +https://openai.com/bot",
+    loses: "ChatGPT reading a page a user asks about"
+  },
+  {
+    name: "Claude-User",
+    class: "user",
+    robotsTokens: ["claude-user"],
+    userAgent: "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Claude-User/1.0; +Claude-User@anthropic.com)",
+    loses: "Claude reading a page a user asks about"
+  },
+  {
+    name: "Perplexity-User",
+    class: "user",
+    robotsTokens: ["perplexity-user"],
+    userAgent: "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Perplexity-User/1.0; +https://perplexity.ai/perplexity-user)",
+    loses: "Perplexity reading a page a user asks about"
+  },
+  // Training crawlers: model-training data, nothing a user sees. Both OpenAI and Anthropic
+  // document that disallowing these has no effect on search answers.
+  {
+    name: "GPTBot",
+    class: "training",
+    robotsTokens: ["gptbot"],
+    userAgent: "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; GPTBot/1.2; +https://openai.com/gptbot",
+    loses: "OpenAI's training corpus"
+  },
+  {
+    name: "ClaudeBot",
+    class: "training",
+    // Claude-Web and anthropic-ai are the older tokens still found in robots.txt files.
+    robotsTokens: ["claudebot", "claude-web", "anthropic-ai"],
+    userAgent: "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; ClaudeBot/1.0; +claudebot@anthropic.com)",
+    loses: "Anthropic's training corpus"
+  },
+  {
+    name: "CCBot",
+    class: "training",
+    robotsTokens: ["ccbot"],
+    userAgent: "CCBot/2.0 (https://commoncrawl.org/faq/)",
+    loses: "Common Crawl, which several models train on"
+  },
+  {
+    name: "Google-Extended",
+    class: "training",
+    robotsTokens: ["google-extended"],
+    userAgent: null,
+    loses: "Gemini's training data (Search is unaffected)"
+  },
+  {
+    name: "Bytespider",
+    class: "training",
+    robotsTokens: ["bytespider"],
+    userAgent: null,
+    loses: "ByteDance's training corpus"
+  },
+  {
+    name: "Applebot-Extended",
+    class: "training",
+    robotsTokens: ["applebot-extended"],
+    userAgent: null,
+    loses: "Apple's training data (Applebot itself, which powers Siri and Spotlight search, is unaffected)"
+  },
+  {
+    name: "meta-externalagent",
+    class: "training",
+    robotsTokens: ["meta-externalagent"],
+    userAgent: null,
+    loses: "Meta's training corpus"
+  },
+  {
+    name: "Amazonbot",
+    class: "training",
+    robotsTokens: ["amazonbot"],
+    userAgent: null,
+    loses: "Amazon's training data for Alexa"
+  },
+  {
+    name: "cohere-ai",
+    class: "training",
+    robotsTokens: ["cohere-ai"],
+    userAgent: null,
+    loses: "Cohere's training corpus"
+  },
+  {
+    name: "YouBot",
+    class: "ai-search",
+    robotsTokens: ["youbot"],
+    userAgent: null,
+    loses: "You.com answers"
+  }
+];
+var BOT_OPERATOR = {
+  Googlebot: "Google",
+  bingbot: "Microsoft",
+  "OAI-SearchBot": "OpenAI",
+  "Claude-SearchBot": "Anthropic",
+  PerplexityBot: "Perplexity",
+  "ChatGPT-User": "OpenAI",
+  "Claude-User": "Anthropic",
+  "Perplexity-User": "Perplexity",
+  GPTBot: "OpenAI",
+  ClaudeBot: "Anthropic",
+  CCBot: "Common Crawl",
+  "Google-Extended": "Google",
+  Bytespider: "ByteDance",
+  "Applebot-Extended": "Apple",
+  "meta-externalagent": "Meta",
+  Amazonbot: "Amazon",
+  "cohere-ai": "Cohere",
+  YouBot: "You.com"
+};
+var BOT_CLASS_LABEL = {
+  search: "search crawlers",
+  "ai-search": "AI search crawlers",
+  user: "user-triggered fetchers",
+  training: "AI training crawlers"
+};
+
+// src/audit/checks/ai-readiness.ts
+
+
+// src/audit/types.ts
+var AI_READINESS_NOTE = "AI Readiness measures hygiene on the levers the citation evidence supports: crawler access by bot class, indexability, freshness and answer-first structure. It does not predict citations; no published study shows that any score does.";
+var ISSUE_DEFINITIONS = {
+  // ==================== CRAWLABILITY ====================
+  ROBOTS_TXT_MISSING: {
+    code: "ROBOTS_TXT_MISSING",
+    severity: "warning",
+    category: "crawlability",
+    title: "Missing robots.txt",
+    description: "No robots.txt file found at the root of the domain.",
+    impact: "Search engines cannot determine crawling rules for your site.",
+    howToFix: "Create a robots.txt file at the root of your domain with appropriate directives."
+  },
+  ROBOTS_TXT_BLOCKS_ALL: {
+    code: "ROBOTS_TXT_BLOCKS_ALL",
+    severity: "error",
+    category: "crawlability",
+    title: "robots.txt blocks all crawlers",
+    description: 'The robots.txt file contains "Disallow: /" which blocks all search engines.',
+    impact: "Your entire site will not be indexed by search engines.",
+    howToFix: "Update robots.txt to allow crawling of important pages."
+  },
+  ROBOTS_TXT_SERVER_ERROR: {
+    code: "ROBOTS_TXT_SERVER_ERROR",
+    severity: "warning",
+    category: "crawlability",
+    title: "robots.txt returns a server error",
+    description: "Requesting /robots.txt returned a 5xx (or 429) status instead of the file or a 404.",
+    impact: 'Google treats a 5xx/429 robots.txt as "disallow everything" and stops crawling the whole site until it gets a real answer.',
+    howToFix: "Serve robots.txt with a 200 (or return a 404 if you have none). Check the server/CDN route for /robots.txt."
+  },
+  SITEMAP_MISSING: {
+    code: "SITEMAP_MISSING",
+    severity: "warning",
+    category: "crawlability",
+    title: "Missing XML sitemap",
+    description: "No sitemap.xml found at standard locations.",
+    impact: "Search engines may not discover all your pages efficiently.",
+    howToFix: "Create an XML sitemap and submit it to search engines."
+  },
+  SITEMAP_NOT_IN_ROBOTS: {
+    code: "SITEMAP_NOT_IN_ROBOTS",
+    severity: "notice",
+    category: "crawlability",
+    title: "Sitemap not referenced in robots.txt",
+    description: "The sitemap URL is not listed in robots.txt.",
+    impact: "Search engines may not find your sitemap automatically.",
+    howToFix: 'Add "Sitemap: https://yoursite.com/sitemap.xml" to robots.txt.'
+  },
+  SITEMAP_LASTMOD_MISSING: {
+    code: "SITEMAP_LASTMOD_MISSING",
+    severity: "notice",
+    category: "crawlability",
+    title: "Sitemap missing lastmod dates",
+    description: "No <lastmod> tags found on any URL entry in the sitemap.",
+    impact: "Search engines rely on lastmod as a freshness signal to prioritize recrawling changed pages.",
+    howToFix: "Add a <lastmod> tag (ISO 8601 date) to each <url> entry, reflecting when that page last actually changed."
+  },
+  SITEMAP_LASTMOD_INVALID: {
+    code: "SITEMAP_LASTMOD_INVALID",
+    severity: "warning",
+    category: "crawlability",
+    title: "Sitemap has invalid lastmod dates",
+    description: "One or more <lastmod> values are not valid dates, or are set in the future.",
+    impact: "Search engines may ignore lastmod entirely for this sitemap once they detect invalid values, losing the freshness signal for every URL in it.",
+    howToFix: "Use a real, valid ISO 8601 date (e.g. 2026-01-15 or 2026-01-15T10:00:00Z) reflecting the actual last-changed time - never a placeholder or future date."
+  },
+  SITEMAP_LASTMOD_UNIFORM: {
+    code: "SITEMAP_LASTMOD_UNIFORM",
+    severity: "notice",
+    category: "crawlability",
+    title: "Every sitemap lastmod is the same date",
+    description: "Every <url> in the sitemap carries the same <lastmod>. That is the build time, not when each page last changed.",
+    impact: "Google uses lastmod only while it proves consistently accurate and ignores it once it does not; Bing pairs an accurate lastmod with IndexNow so AI systems reference the current version of a page. A uniform value gives up the freshness signal for every URL.",
+    howToFix: "Emit each page\u2019s real last-changed date (the content\u2019s updated date, or the file\u2019s last commit), or omit <lastmod> rather than stamping the build time."
+  },
+  REDIRECT_CHAIN: {
+    code: "REDIRECT_CHAIN",
+    severity: "warning",
+    category: "crawlability",
+    title: "Redirect chain detected",
+    description: "Multiple redirects before reaching the final destination.",
+    impact: "Wastes crawl budget and reduces link equity passed to the final page.",
+    howToFix: "Update redirects to point directly to the final destination URL."
+  },
+  REDIRECT_LOOP: {
+    code: "REDIRECT_LOOP",
+    severity: "error",
+    category: "crawlability",
+    title: "Redirect loop detected",
+    description: "Redirects create an infinite loop.",
+    impact: "Page is completely inaccessible to users and search engines.",
+    howToFix: "Fix the redirect configuration to break the loop."
+  },
+  ORPHAN_PAGE: {
+    code: "ORPHAN_PAGE",
+    severity: "warning",
+    category: "crawlability",
+    title: "Orphan page (no internal links)",
+    description: "This page has no internal links pointing to it.",
+    impact: "Search engines may not discover this page, and it receives no link equity.",
+    howToFix: "Add internal links from relevant pages to this page."
+  },
+  // ==================== INDEXABILITY ====================
+  // Base severity for a noindexed page other than the audited root;
+  // on-page.ts raises it to 'error' on the site root (a noindexed homepage
+  // takes the whole site out of search).
+  NOINDEX_TAG: {
+    code: "NOINDEX_TAG",
+    severity: "warning",
+    category: "indexability",
+    title: "Page has noindex meta tag",
+    description: "The page contains a robots/googlebot meta tag with noindex (or none).",
+    impact: "This page will not appear in search results.",
+    howToFix: "Remove the noindex directive from the robots meta tag if you want this page indexed."
+  },
+  NOINDEX_HEADER: {
+    code: "NOINDEX_HEADER",
+    severity: "warning",
+    category: "indexability",
+    title: "Page sends X-Robots-Tag: noindex",
+    description: "The HTTP response carries an X-Robots-Tag header with noindex (or none).",
+    impact: "This page will not appear in search results, whatever the HTML says.",
+    howToFix: "Remove noindex from the X-Robots-Tag header in your server, CDN or hosting config."
+  },
+  HTTP_ERROR_STATUS: {
+    code: "HTTP_ERROR_STATUS",
+    severity: "error",
+    category: "indexability",
+    title: "Page returns an HTTP error status",
+    description: "The audited URL answered with a 4xx or 5xx status code.",
+    impact: "Search engines drop pages that return 4xx, and stop crawling pages (and eventually sites) that keep returning 5xx.",
+    howToFix: "Make the URL return 200. For a moved page use a 301 to its new address; for a server error check the application logs."
+  },
+  CANONICAL_MISSING: {
+    code: "CANONICAL_MISSING",
+    severity: "warning",
+    category: "indexability",
+    title: "Missing canonical tag",
+    description: "No canonical URL specified for this page.",
+    impact: "May cause duplicate content issues if the page is accessible via multiple URLs.",
+    howToFix: "Add a self-referencing canonical tag or point to the preferred URL."
+  },
+  CANONICAL_RELATIVE: {
+    code: "CANONICAL_RELATIVE",
+    severity: "warning",
+    category: "indexability",
+    title: "Canonical URL is relative",
+    description: "The canonical link is a relative path, not an absolute URL.",
+    impact: "A relative canonical resolves against whatever host served the page, so on a preview, staging or mirror host it names that host as the preferred URL. Google asks for absolute canonical URLs.",
+    howToFix: 'Use the full URL, scheme and host included: <link rel="canonical" href="https://example.com/page/">.'
+  },
+  CANONICAL_POINTS_TO_REDIRECT: {
+    code: "CANONICAL_POINTS_TO_REDIRECT",
+    severity: "error",
+    category: "indexability",
+    title: "Canonical points to redirect",
+    description: "The canonical URL redirects to a different page.",
+    impact: "Confuses search engines and may cause indexing issues.",
+    howToFix: "Update the canonical to point to the final destination URL."
+  },
+  CANONICAL_POINTS_TO_4XX: {
+    code: "CANONICAL_POINTS_TO_4XX",
+    severity: "error",
+    category: "indexability",
+    title: "Canonical points to 4XX page",
+    description: "The canonical URL returns a 4XX error.",
+    impact: "Search engines cannot index this page properly.",
+    howToFix: "Update the canonical to point to a valid URL."
+  },
+  MULTIPLE_CANONICALS: {
+    code: "MULTIPLE_CANONICALS",
+    severity: "error",
+    category: "indexability",
+    title: "Multiple canonical tags",
+    description: "Page has more than one canonical tag.",
+    impact: "Search engines may ignore all canonical hints.",
+    howToFix: "Remove duplicate canonical tags, keeping only one."
+  },
+  // ==================== ON-PAGE SEO ====================
+  TITLE_MISSING: {
+    code: "TITLE_MISSING",
+    severity: "error",
+    category: "on-page",
+    title: "Missing title tag",
+    description: "The page has no title tag.",
+    impact: "Critical ranking factor missing. Page will have poor search visibility.",
+    howToFix: "Add a descriptive title tag (50-60 characters)."
+  },
+  TITLE_TOO_SHORT: {
+    code: "TITLE_TOO_SHORT",
+    severity: "warning",
+    category: "on-page",
+    title: "Title tag too short",
+    description: "Title tag is less than 30 characters.",
+    impact: "Not utilizing the full space available in search results.",
+    howToFix: "Expand the title to 50-60 characters with relevant keywords."
+  },
+  TITLE_TOO_LONG: {
+    code: "TITLE_TOO_LONG",
+    severity: "warning",
+    category: "on-page",
+    title: "Title tag too long",
+    description: "Title tag exceeds 60 characters.",
+    impact: "Title will be truncated in search results.",
+    howToFix: "Shorten the title to under 60 characters."
+  },
+  TITLE_PLACEHOLDER: {
+    code: "TITLE_PLACEHOLDER",
+    severity: "warning",
+    category: "on-page",
+    title: "Title is a framework placeholder",
+    description: "The title is the default from a starter template.",
+    impact: "Search results and shared links show the template name instead of the page, and every page that keeps it has the same title.",
+    howToFix: "Replace the template title with one that says what the page is."
+  },
+  META_DESC_PLACEHOLDER: {
+    code: "META_DESC_PLACEHOLDER",
+    severity: "warning",
+    category: "on-page",
+    title: "Meta description is a template placeholder",
+    description: "The meta description is the default from a starter template or app builder.",
+    impact: "Search engines and link previews show the template text, which tells nobody what the page is.",
+    howToFix: "Replace the template description with one sentence about the page."
+  },
+  TITLE_DUPLICATE: {
+    code: "TITLE_DUPLICATE",
+    severity: "warning",
+    category: "on-page",
+    title: "Duplicate title tag",
+    description: "Multiple pages have the same title.",
+    impact: "Can cause keyword cannibalization and confuse search engines.",
+    howToFix: "Ensure each page has a unique, descriptive title."
+  },
+  META_DESC_MISSING: {
+    code: "META_DESC_MISSING",
+    severity: "warning",
+    category: "on-page",
+    title: "Missing meta description",
+    description: "No meta description tag found.",
+    impact: "Search engines may use random page content as the snippet.",
+    howToFix: "Add a compelling meta description (150-160 characters)."
+  },
+  META_DESC_TOO_SHORT: {
+    code: "META_DESC_TOO_SHORT",
+    severity: "notice",
+    category: "on-page",
+    title: "Meta description too short",
+    description: "Meta description is less than 120 characters.",
+    impact: "Not fully utilizing the snippet space in search results.",
+    howToFix: "Expand to 150-160 characters with a compelling call-to-action."
+  },
+  META_DESC_TOO_LONG: {
+    code: "META_DESC_TOO_LONG",
+    severity: "notice",
+    category: "on-page",
+    title: "Meta description too long",
+    description: "Meta description exceeds 160 characters.",
+    impact: "Description may be truncated in search results.",
+    howToFix: "Shorten to under 160 characters."
+  },
+  META_DESC_DUPLICATE: {
+    code: "META_DESC_DUPLICATE",
+    severity: "warning",
+    category: "on-page",
+    title: "Duplicate meta description",
+    description: "Multiple pages have the same meta description.",
+    impact: "Reduces the uniqueness of your pages in search results.",
+    howToFix: "Write unique meta descriptions for each page."
+  },
+  H1_MISSING: {
+    code: "H1_MISSING",
+    severity: "error",
+    category: "on-page",
+    title: "Missing H1 heading",
+    description: "No H1 tag found on the page.",
+    impact: "Search engines use H1 to understand the main topic of the page.",
+    howToFix: "Add exactly one H1 tag that describes the main content."
+  },
+  H1_MULTIPLE: {
+    code: "H1_MULTIPLE",
+    severity: "warning",
+    category: "on-page",
+    title: "Multiple H1 headings",
+    description: "Page has more than one H1 tag.",
+    impact: "Can dilute the topical focus of the page.",
+    howToFix: "Use only one H1 per page. Use H2-H6 for subheadings."
+  },
+  H1_DUPLICATE_OF_TITLE: {
+    code: "H1_DUPLICATE_OF_TITLE",
+    severity: "notice",
+    category: "on-page",
+    title: "H1 identical to title tag",
+    description: "The H1 heading is exactly the same as the title tag.",
+    impact: "Missed opportunity to target additional keywords.",
+    howToFix: "Consider varying the H1 to cover related keywords."
+  },
+  HEADING_SKIP: {
+    code: "HEADING_SKIP",
+    severity: "notice",
+    category: "on-page",
+    title: "Skipped heading level",
+    description: "Heading hierarchy skips levels (e.g., H1 to H3).",
+    impact: "May confuse screen readers and reduce content structure clarity.",
+    howToFix: "Maintain proper heading hierarchy (H1 > H2 > H3, etc.)."
+  },
+  H2_MISSING: {
+    code: "H2_MISSING",
+    severity: "warning",
+    category: "on-page",
+    title: "No H2 headings found",
+    description: "No H2 tags were found on the page.",
+    impact: "H2 headings help structure content and are important for SEO and readability.",
+    howToFix: "Break your content into sections using H2 headings with relevant keywords."
+  },
+  // ==================== CONTENT ====================
+  THIN_CONTENT: {
+    code: "THIN_CONTENT",
+    severity: "warning",
+    category: "content",
+    title: "Thin content",
+    description: "Page has less than 300 words of text content.",
+    impact: "May be seen as low-quality by search engines.",
+    howToFix: "Add more valuable, relevant content to the page."
+  },
+  DUPLICATE_CONTENT: {
+    code: "DUPLICATE_CONTENT",
+    severity: "warning",
+    category: "content",
+    title: "Duplicate content detected",
+    description: "Significant content overlap with other pages.",
+    impact: "Search engines may filter out duplicate pages from results.",
+    howToFix: "Use canonical tags or differentiate the content."
+  },
+  LOW_TEXT_HTML_RATIO: {
+    code: "LOW_TEXT_HTML_RATIO",
+    severity: "notice",
+    category: "content",
+    title: "Low text-to-HTML ratio",
+    description: "Text content is less than 10% of total HTML.",
+    impact: "May indicate poor content or bloated HTML.",
+    howToFix: "Add more text content or reduce unnecessary HTML/scripts."
+  },
+  // ==================== LINKS ====================
+  BROKEN_INTERNAL_LINK: {
+    code: "BROKEN_INTERNAL_LINK",
+    severity: "error",
+    category: "links",
+    title: "Broken internal link",
+    description: "Internal link points to a page that returns 4XX error.",
+    impact: "Poor user experience and wasted crawl budget.",
+    howToFix: "Fix the broken link or remove it."
+  },
+  BROKEN_EXTERNAL_LINK: {
+    code: "BROKEN_EXTERNAL_LINK",
+    severity: "warning",
+    category: "links",
+    title: "Broken external link",
+    description: "External link points to a page that returns 4XX error.",
+    impact: "Poor user experience and potential trust issues.",
+    howToFix: "Update or remove the broken external link."
+  },
+  JS_ONLY_NAVIGATION: {
+    code: "JS_ONLY_NAVIGATION",
+    severity: "warning",
+    category: "links",
+    title: "JavaScript-only navigation detected",
+    description: "Navigation elements use onClick handlers without proper <a href> links.",
+    impact: "Search engine crawlers cannot follow JavaScript-only navigation. These links are invisible to crawlers, preventing page discovery and indexing.",
+    howToFix: "Replace onClick navigation with proper <a href> or <Link> components. In React, use react-router Link instead of navigate() in onClick handlers. Ensure all navigation renders as real anchor tags with href attributes."
+  },
+  TOO_MANY_LINKS: {
+    code: "TOO_MANY_LINKS",
+    severity: "notice",
+    category: "links",
+    title: "Too many on-page links",
+    description: "Page has more than 100 links.",
+    impact: "Dilutes PageRank passed to each linked page.",
+    howToFix: "Reduce the number of links to the most important ones."
+  },
+  NOFOLLOW_INTERNAL: {
+    code: "NOFOLLOW_INTERNAL",
+    severity: "notice",
+    category: "links",
+    title: "Nofollow on internal link",
+    description: 'Internal link has rel="nofollow" attribute.',
+    impact: "Prevents PageRank from flowing to important pages.",
+    howToFix: "Remove nofollow from internal links unless intentional."
+  },
+  // ==================== IMAGES ====================
+  IMG_ALT_MISSING: {
+    code: "IMG_ALT_MISSING",
+    severity: "warning",
+    category: "images",
+    title: "Image missing alt text",
+    description: "Image has no alt attribute.",
+    impact: "Poor accessibility and missed SEO opportunity.",
+    howToFix: "Add descriptive alt text to all images."
+  },
+  IMG_ALT_EMPTY: {
+    code: "IMG_ALT_EMPTY",
+    severity: "notice",
+    category: "images",
+    title: "Image has empty alt text",
+    description: 'Image has alt="" (empty alt attribute).',
+    impact: "Acceptable for decorative images but not for content images.",
+    howToFix: "Add descriptive alt text if the image conveys information."
+  },
+  IMG_NO_DIMENSIONS: {
+    code: "IMG_NO_DIMENSIONS",
+    severity: "notice",
+    category: "images",
+    title: "Image missing dimensions",
+    description: "Image lacks width and height attributes.",
+    impact: "Causes layout shift (CLS) when image loads.",
+    howToFix: "Add width and height attributes to all images."
+  },
+  IMG_TOO_LARGE: {
+    code: "IMG_TOO_LARGE",
+    severity: "warning",
+    category: "images",
+    title: "Image file too large",
+    description: "Image file size exceeds 200KB.",
+    impact: "Slows down page load time.",
+    howToFix: "Compress and optimize images. Consider WebP format."
+  },
+  IMG_BROKEN: {
+    code: "IMG_BROKEN",
+    severity: "error",
+    category: "images",
+    title: "Broken image",
+    description: "Image URL returns 4XX error.",
+    impact: "Poor user experience with missing images.",
+    howToFix: "Fix the image URL or replace with a working image."
+  },
+  // ==================== STRUCTURED DATA ====================
+  SCHEMA_MISSING: {
+    code: "SCHEMA_MISSING",
+    severity: "warning",
+    category: "structured-data",
+    title: "No structured data found",
+    description: "Page has no JSON-LD or microdata.",
+    impact: "Missing opportunity for rich snippets in search results.",
+    howToFix: "Add appropriate Schema.org markup for your content type."
+  },
+  SCHEMA_INVALID: {
+    code: "SCHEMA_INVALID",
+    severity: "error",
+    category: "structured-data",
+    title: "Invalid structured data",
+    description: "JSON-LD contains syntax errors.",
+    impact: "Search engines cannot parse the structured data.",
+    howToFix: "Fix JSON syntax errors and validate with Google Rich Results Test."
+  },
+  SCHEMA_MISSING_REQUIRED: {
+    code: "SCHEMA_MISSING_REQUIRED",
+    severity: "warning",
+    category: "structured-data",
+    title: "Missing required schema properties",
+    description: "Schema markup is missing required properties.",
+    impact: "May not qualify for rich snippets.",
+    howToFix: "Add all required properties for the schema type."
+  },
+  // ==================== PERFORMANCE ====================
+  SLOW_PAGE: {
+    code: "SLOW_PAGE",
+    severity: "warning",
+    category: "performance",
+    title: "Slow page load time",
+    description: "Page takes more than 3 seconds to load.",
+    impact: "High bounce rates and potential ranking penalty.",
+    howToFix: "Optimize images, enable caching, minimize CSS/JS."
+  },
+  SLOW_TTFB: {
+    code: "SLOW_TTFB",
+    severity: "warning",
+    category: "performance",
+    title: "Slow Time to First Byte (TTFB)",
+    description: "Server response time exceeds 600ms.",
+    impact: "Delays entire page load and affects Core Web Vitals.",
+    howToFix: "Optimize server configuration, use caching, consider CDN."
+  },
+  LCP_POOR: {
+    code: "LCP_POOR",
+    severity: "error",
+    category: "performance",
+    title: "Poor Largest Contentful Paint (LCP)",
+    description: "LCP exceeds 2.5 seconds.",
+    impact: "Direct Core Web Vitals ranking factor.",
+    howToFix: "Optimize hero images, preload critical resources."
+  },
+  CLS_POOR: {
+    code: "CLS_POOR",
+    severity: "error",
+    category: "performance",
+    title: "Poor Cumulative Layout Shift (CLS)",
+    description: "CLS exceeds 0.1.",
+    impact: "Direct Core Web Vitals ranking factor.",
+    howToFix: "Set image dimensions, avoid inserting content above existing content."
+  },
+  HTML_TOO_LARGE: {
+    code: "HTML_TOO_LARGE",
+    severity: "warning",
+    category: "performance",
+    title: "HTML document too large",
+    description: "HTML size exceeds 300KB.",
+    impact: "Increases load time and memory usage.",
+    howToFix: "Reduce inline CSS/JS, remove unnecessary HTML."
+  },
+  UNCOMPRESSED: {
+    code: "UNCOMPRESSED",
+    severity: "warning",
+    category: "performance",
+    title: "Uncompressed resources",
+    description: "Page is not served with gzip/brotli compression.",
+    impact: "Larger file transfer sizes slow down the page.",
+    howToFix: "Enable gzip or brotli compression on your server."
+  },
+  NO_CACHE: {
+    code: "NO_CACHE",
+    severity: "notice",
+    category: "performance",
+    title: "Missing cache headers",
+    description: "Page lacks Cache-Control or Expires headers.",
+    impact: "Browser cannot cache resources, causing repeated downloads.",
+    howToFix: "Add appropriate cache headers for static resources."
+  },
+  // ==================== SECURITY ====================
+  NOT_HTTPS: {
+    code: "NOT_HTTPS",
+    severity: "error",
+    category: "security",
+    title: "Page not served over HTTPS",
+    description: "Page is accessible via HTTP instead of HTTPS.",
+    impact: "Browser warnings, user distrust, and ranking penalty.",
+    howToFix: "Install SSL certificate and redirect HTTP to HTTPS."
+  },
+  MIXED_CONTENT: {
+    code: "MIXED_CONTENT",
+    severity: "error",
+    category: "security",
+    title: "Mixed content",
+    description: "HTTPS page loads resources over HTTP.",
+    impact: "Browser may block resources or show security warnings.",
+    howToFix: "Update all resource URLs to use HTTPS."
+  },
+  CERT_EXPIRING: {
+    code: "CERT_EXPIRING",
+    severity: "warning",
+    category: "security",
+    title: "SSL certificate expiring soon",
+    description: "SSL certificate expires within 30 days.",
+    impact: "Site will become insecure when certificate expires.",
+    howToFix: "Renew your SSL certificate before expiration."
+  },
+  HSTS_MISSING: {
+    code: "HSTS_MISSING",
+    severity: "notice",
+    category: "security",
+    title: "Missing HSTS header",
+    description: "Strict-Transport-Security header not set.",
+    impact: "Users may be vulnerable to downgrade attacks.",
+    howToFix: "Add HSTS header to enforce HTTPS."
+  },
+  // ==================== MOBILE ====================
+  VIEWPORT_MISSING: {
+    code: "VIEWPORT_MISSING",
+    severity: "error",
+    category: "mobile",
+    title: "Missing viewport meta tag",
+    description: "No viewport meta tag found.",
+    impact: "Page will not render properly on mobile devices.",
+    howToFix: 'Add <meta name="viewport" content="width=device-width, initial-scale=1">'
+  },
+  VIEWPORT_NOT_RESPONSIVE: {
+    code: "VIEWPORT_NOT_RESPONSIVE",
+    severity: "warning",
+    category: "mobile",
+    title: "Non-responsive viewport",
+    description: "Viewport uses fixed width instead of device-width.",
+    impact: "Page may not adapt to different screen sizes.",
+    howToFix: "Use width=device-width in viewport meta tag."
+  },
+  TAP_TARGETS_TOO_SMALL: {
+    code: "TAP_TARGETS_TOO_SMALL",
+    severity: "warning",
+    category: "mobile",
+    title: "Tap targets too small",
+    description: "Clickable elements are smaller than 48x48 pixels.",
+    impact: "Difficult for mobile users to tap links/buttons.",
+    howToFix: "Increase the size of tap targets to at least 48x48 pixels."
+  },
+  // ==================== INTERNATIONAL ====================
+  HREFLANG_MISSING: {
+    code: "HREFLANG_MISSING",
+    severity: "notice",
+    category: "international",
+    title: "Missing hreflang tags",
+    description: "Multi-language site without hreflang annotations.",
+    impact: "Search engines may show wrong language version to users.",
+    howToFix: "Add hreflang tags to specify language/region versions."
+  },
+  HREFLANG_INVALID: {
+    code: "HREFLANG_INVALID",
+    severity: "warning",
+    category: "international",
+    title: "Invalid hreflang value",
+    description: "Hreflang contains invalid language or region code.",
+    impact: "Search engines will ignore the hreflang directive.",
+    howToFix: "Use valid ISO 639-1 language and ISO 3166-1 Alpha-2 region codes."
+  },
+  HREFLANG_NO_RETURN: {
+    code: "HREFLANG_NO_RETURN",
+    severity: "warning",
+    category: "international",
+    title: "Missing hreflang return link",
+    description: "Hreflang page does not link back to this page.",
+    impact: "Hreflang signals may be ignored by search engines.",
+    howToFix: "Ensure all hreflang pages have reciprocal links."
+  },
+  HREFLANG_SELF_MISSING: {
+    code: "HREFLANG_SELF_MISSING",
+    severity: "notice",
+    category: "international",
+    title: "Missing self-referencing hreflang",
+    description: "Page does not include hreflang pointing to itself.",
+    impact: "Best practice to include self-referencing hreflang.",
+    howToFix: "Add hreflang for the current page language/region."
+  },
+  HREFLANG_X_DEFAULT_MISSING: {
+    code: "HREFLANG_X_DEFAULT_MISSING",
+    severity: "notice",
+    category: "international",
+    title: "Missing x-default hreflang",
+    description: "Multi-language page missing x-default fallback.",
+    impact: "Users with unsupported language may not see appropriate version.",
+    howToFix: 'Add hreflang="x-default" pointing to your default language page.'
+  },
+  HREFLANG_TO_NON_200: {
+    code: "HREFLANG_TO_NON_200",
+    severity: "error",
+    category: "international",
+    title: "Hreflang points to non-200 page",
+    description: "Hreflang URL returns error or redirect.",
+    impact: "Search engines cannot serve the alternate language version.",
+    howToFix: "Update hreflang to point to valid, accessible URLs."
+  },
+  // ==================== SOFT 404 ====================
+  SOFT_404: {
+    code: "SOFT_404",
+    severity: "error",
+    category: "content",
+    title: "Soft 404 detected",
+    description: "Page returns 200 but appears to be an error page.",
+    impact: "Wastes crawl budget and may index low-value error pages.",
+    howToFix: "Return proper 404 status for error pages or add meaningful content."
+  },
+  SOFT_404_CATCH_ALL: {
+    code: "SOFT_404_CATCH_ALL",
+    severity: "warning",
+    category: "crawlability",
+    title: "Made-up URLs answer 200",
+    description: "A URL that cannot exist on this site answered 200 with an HTML page instead of 404. The server (or the host's single-page-app fallback) serves a normal page for every unknown path.",
+    impact: "Search engines treat these as soft 404s. Every mistyped or removed URL becomes a duplicate of a real page, deleted pages never drop out of the index, and crawl budget goes to pages that do not exist.",
+    howToFix: 'Answer unknown paths with status 404. In a server-rendered framework, add a not-found route that sets the status (Next.js notFound()/not-found.tsx, Nuxt createError({ statusCode: 404 }), SvelteKit error(404), Astro src/pages/404.astro). On a static host, ship a 404.html and turn off the rewrite of every path to index.html (Netlify, Vercel, Cloudflare Pages and GitHub Pages all serve 404.html with a 404 status). If the app must stay a client-side SPA, at least render <meta name="robots" content="noindex"> on its not-found view.'
+  },
+  // ==================== OPEN GRAPH / SOCIAL ====================
+  OG_TITLE_MISSING: {
+    code: "OG_TITLE_MISSING",
+    severity: "warning",
+    category: "on-page",
+    title: "Missing Open Graph title",
+    description: "No og:title meta tag found.",
+    impact: "Social shares may display incorrect or missing title.",
+    howToFix: 'Add <meta property="og:title" content="Your Title">'
+  },
+  OG_DESCRIPTION_MISSING: {
+    code: "OG_DESCRIPTION_MISSING",
+    severity: "warning",
+    category: "on-page",
+    title: "Missing Open Graph description",
+    description: "No og:description meta tag found.",
+    impact: "Social shares may display incorrect or missing description.",
+    howToFix: 'Add <meta property="og:description" content="Your description">'
+  },
+  OG_IMAGE_MISSING: {
+    code: "OG_IMAGE_MISSING",
+    severity: "warning",
+    category: "on-page",
+    title: "Missing Open Graph image",
+    description: "No og:image meta tag found.",
+    impact: "Social shares will not display a preview image.",
+    howToFix: 'Add <meta property="og:image" content="https://yoursite.com/image.jpg">'
+  },
+  OG_IMAGE_TOO_SMALL: {
+    code: "OG_IMAGE_TOO_SMALL",
+    severity: "notice",
+    category: "on-page",
+    title: "Open Graph image too small",
+    description: "OG image should be at least 1200x630 pixels.",
+    impact: "Image may appear low quality on social platforms.",
+    howToFix: "Use an image at least 1200x630 pixels for optimal display."
+  },
+  OG_URL_MISSING: {
+    code: "OG_URL_MISSING",
+    severity: "notice",
+    category: "on-page",
+    title: "Missing Open Graph URL",
+    description: "No og:url meta tag found.",
+    impact: "Social platforms may use inconsistent URL for shares.",
+    howToFix: 'Add <meta property="og:url" content="https://yoursite.com/page">'
+  },
+  OG_TYPE_MISSING: {
+    code: "OG_TYPE_MISSING",
+    severity: "notice",
+    category: "on-page",
+    title: "Missing Open Graph type",
+    description: "No og:type meta tag found.",
+    impact: 'Social platforms default to "website" type.',
+    howToFix: 'Add <meta property="og:type" content="website"> (or article, product, etc.)'
+  },
+  TWITTER_CARD_MISSING: {
+    code: "TWITTER_CARD_MISSING",
+    severity: "notice",
+    category: "on-page",
+    title: "Missing Twitter Card tags",
+    description: "No twitter:card meta tag found.",
+    impact: "Twitter shares may not display optimally.",
+    howToFix: 'Add <meta name="twitter:card" content="summary_large_image">'
+  },
+  TWITTER_IMAGE_MISSING: {
+    code: "TWITTER_IMAGE_MISSING",
+    severity: "notice",
+    category: "on-page",
+    title: "Missing Twitter Card image",
+    description: "No twitter:image meta tag found.",
+    impact: "Twitter shares will not display a preview image.",
+    howToFix: 'Add <meta name="twitter:image" content="https://yoursite.com/image.jpg">'
+  },
+  SOCIAL_TAG_DUPLICATED: {
+    code: "SOCIAL_TAG_DUPLICATED",
+    severity: "error",
+    category: "social",
+    title: "Duplicate meta or social tags in document",
+    description: "One or more description, Open Graph, or Twitter Card meta tags appear more than once in the HTML document.",
+    impact: "Social crawlers (Facebook, LinkedIn, X) and search parsers typically honor only the first matching tag in document order \u2014 often a static shell homepage tag \u2014 silently overriding every inner page.",
+    howToFix: "Remove static description/og:/twitter: tags from your HTML shell (e.g. index.html) when a per-page head manager (react-helmet-async, next/head, vue-meta) already emits them, so each tag appears once per page."
+  },
+  SOCIAL_IMAGE_UNREACHABLE: {
+    code: "SOCIAL_IMAGE_UNREACHABLE",
+    severity: "error",
+    category: "social",
+    title: "Social preview image is unreachable",
+    description: "A referenced og:image or twitter:image URL returned an HTTP error, timed out, or answered with HTML instead of an image.",
+    impact: "Shared links on X, LinkedIn, Slack, and Facebook render broken or blank preview cards.",
+    howToFix: "Verify the og:image / twitter:image path exists in your deployed static assets and returns HTTP 200 with an image/* Content-Type."
+  },
+  JSONLD_ENTITY_DUPLICATED: {
+    code: "JSONLD_ENTITY_DUPLICATED",
+    severity: "warning",
+    category: "structured-data",
+    title: "Duplicate top-level JSON-LD entity",
+    description: "Multiple top-level JSON-LD nodes of the same singleton @type (such as Organization or WebSite) appear in the same document.",
+    impact: "Conflicting or duplicate top-level entity graphs confuse search and AI answer engines about canonical brand properties and sameAs links.",
+    howToFix: "Consolidate into a single @graph or remove the static JSON-LD block from your HTML shell when pages emit their own structured data."
+  },
+  PRELOAD_UNREACHABLE: {
+    code: "PRELOAD_UNREACHABLE",
+    severity: "warning",
+    category: "performance",
+    title: "Preloaded asset is unreachable",
+    description: 'A <link rel="preload"> resource returned an HTTP error or an HTML fallback instead of the expected asset.',
+    impact: "Browsers request every preloaded asset on every page load, wasting bandwidth and causing console errors.",
+    howToFix: 'Update the preload href to a valid deployed asset path or remove the stale <link rel="preload"> tag.'
+  },
+  SEARCHACTION_TARGET_UNREACHABLE: {
+    code: "SEARCHACTION_TARGET_UNREACHABLE",
+    severity: "warning",
+    category: "structured-data",
+    title: "WebSite SearchAction target is unreachable",
+    description: "A JSON-LD WebSite SearchAction urlTemplate resolves to a URL returning HTTP 4xx/5xx.",
+    impact: "Broken sitelinks search box targets send search users to a 404 page and invalidate SearchAction structured data.",
+    howToFix: "Point potentialAction.target.urlTemplate to a working search route or remove the unused SearchAction block from WebSite JSON-LD."
+  },
+  // ==================== CANONICAL ADVANCED ====================
+  CANONICAL_CHAIN: {
+    code: "CANONICAL_CHAIN",
+    severity: "warning",
+    category: "indexability",
+    title: "Canonical chain detected",
+    description: "Canonical URL points to a page with a different canonical.",
+    impact: "Creates confusion for search engines about the preferred URL.",
+    howToFix: "Update canonical to point directly to the final preferred URL."
+  },
+  CANONICAL_CROSS_DOMAIN: {
+    code: "CANONICAL_CROSS_DOMAIN",
+    severity: "warning",
+    category: "indexability",
+    title: "Cross-domain canonical",
+    description: "Canonical points to a different domain.",
+    impact: "Transfers ranking signals to another domain. Ensure this is intentional.",
+    howToFix: "Verify cross-domain canonical is intentional or update to same domain."
+  },
+  CANONICAL_MISMATCH_SITEMAP: {
+    code: "CANONICAL_MISMATCH_SITEMAP",
+    severity: "warning",
+    category: "indexability",
+    title: "Canonical URL not in sitemap",
+    description: "The canonical URL differs from the sitemap URL.",
+    impact: "Conflicting signals about which URL should be indexed.",
+    howToFix: "Ensure sitemap contains only canonical URLs."
+  },
+  // ==================== ANCHOR TEXT ====================
+  ANCHOR_TEXT_GENERIC: {
+    code: "ANCHOR_TEXT_GENERIC",
+    severity: "notice",
+    category: "links",
+    title: "Generic anchor text detected",
+    description: 'Many internal links use generic text like "click here" or "read more".',
+    impact: "Misses opportunity to provide context to search engines.",
+    howToFix: "Use descriptive anchor text that indicates the target page content."
+  },
+  ANCHOR_TEXT_OVER_OPTIMIZED: {
+    code: "ANCHOR_TEXT_OVER_OPTIMIZED",
+    severity: "warning",
+    category: "links",
+    title: "Over-optimized anchor text",
+    description: "Excessive exact-match keyword anchor text detected.",
+    impact: "May trigger spam filters and algorithmic penalties.",
+    howToFix: "Diversify anchor text with natural variations."
+  },
+  ANCHOR_TEXT_EMPTY: {
+    code: "ANCHOR_TEXT_EMPTY",
+    severity: "warning",
+    category: "links",
+    title: "Empty anchor text",
+    description: "Link has no text content (empty anchor).",
+    impact: "Provides no context for users or search engines.",
+    howToFix: "Add descriptive text to the link or use aria-label for icon links."
+  },
+  // ==================== PAGINATION ====================
+  PAGINATION_NO_LINKS: {
+    code: "PAGINATION_NO_LINKS",
+    severity: "warning",
+    category: "crawlability",
+    title: "Pagination without HTML links",
+    description: "Paginated content uses JavaScript without HTML fallback links.",
+    impact: "Search engines cannot discover paginated content.",
+    howToFix: "Add <a href> links for pagination alongside JavaScript."
+  },
+  PAGINATION_CANONICAL_ISSUE: {
+    code: "PAGINATION_CANONICAL_ISSUE",
+    severity: "error",
+    category: "indexability",
+    title: "Pagination canonical points to page 1",
+    description: "Paginated pages have canonical pointing to page 1.",
+    impact: "Paginated content may not be indexed properly.",
+    howToFix: "Each paginated page should self-reference or use View All canonical."
+  },
+  INFINITE_SCROLL_NO_FALLBACK: {
+    code: "INFINITE_SCROLL_NO_FALLBACK",
+    severity: "warning",
+    category: "crawlability",
+    title: "Infinite scroll without fallback",
+    description: "Infinite scroll detected without pagination links.",
+    impact: "Search engines cannot access content loaded via infinite scroll.",
+    howToFix: "Implement replaceState/pushState and provide pagination links."
+  },
+  // ==================== DUPLICATE/CANNIBALIZATION ====================
+  NEAR_DUPLICATE: {
+    code: "NEAR_DUPLICATE",
+    severity: "warning",
+    category: "content",
+    title: "Near-duplicate content",
+    description: "Page has 90%+ content similarity with another page.",
+    impact: "May cause keyword cannibalization and dilute ranking signals.",
+    howToFix: "Consolidate pages, differentiate content, or use canonical tags."
+  },
+  KEYWORD_CANNIBALIZATION: {
+    code: "KEYWORD_CANNIBALIZATION",
+    severity: "warning",
+    category: "content",
+    title: "Potential keyword cannibalization",
+    description: "Multiple pages target the same primary keyword.",
+    impact: "Pages compete against each other in search results.",
+    howToFix: "Consolidate pages or differentiate keyword targeting."
+  },
+  // ==================== LINK ANALYSIS ADVANCED ====================
+  LINK_DEPTH_TOO_DEEP: {
+    code: "LINK_DEPTH_TOO_DEEP",
+    severity: "warning",
+    category: "links",
+    title: "Page too deep in site structure",
+    description: "Page requires more than 3 clicks from homepage.",
+    impact: "Deep pages receive less link equity and may be crawled less frequently.",
+    howToFix: "Improve internal linking to reduce click depth."
+  },
+  INTERNAL_REDIRECT: {
+    code: "INTERNAL_REDIRECT",
+    severity: "notice",
+    category: "links",
+    title: "Internal link to redirect",
+    description: "Internal link points to a URL that redirects.",
+    impact: "Wastes crawl budget and dilutes link equity.",
+    howToFix: "Update internal links to point directly to final URLs."
+  },
+  // ==================== JAVASCRIPT SEO ====================
+  JS_RENDERED_CONTENT: {
+    code: "JS_RENDERED_CONTENT",
+    severity: "notice",
+    category: "content",
+    title: "JavaScript-rendered content detected",
+    description: "Significant content only visible after JavaScript execution.",
+    impact: "Search engines may not see all content or delay indexing.",
+    howToFix: "Consider server-side rendering or prerendering for critical content."
+  },
+  JS_LINKS_ONLY: {
+    code: "JS_LINKS_ONLY",
+    severity: "warning",
+    category: "links",
+    title: "Links only in JavaScript",
+    description: "Internal links exist only in rendered DOM, not in source HTML.",
+    impact: "Search engines may not discover these links.",
+    howToFix: "Ensure important links are in static HTML or use server-side rendering."
+  },
+  // ==================== FAVICON & MISC ====================
+  FAVICON_MISSING: {
+    code: "FAVICON_MISSING",
+    severity: "notice",
+    category: "on-page",
+    title: "Missing favicon",
+    description: 'No favicon.ico or link rel="icon" found.',
+    impact: "Browser tabs show generic icon; poor brand presence.",
+    howToFix: 'Add a favicon.ico or link rel="icon" to your pages.'
+  },
+  LANG_ATTR_MISSING: {
+    code: "LANG_ATTR_MISSING",
+    severity: "notice",
+    category: "on-page",
+    title: "Missing lang attribute",
+    description: "HTML tag lacks lang attribute.",
+    impact: "Accessibility issue; browsers/screen readers may use wrong language.",
+    howToFix: 'Add lang attribute to HTML tag (e.g., <html lang="en">).'
+  },
+  // ==================== AI/LLM READINESS ====================
+  LLMS_TXT_MISSING: {
+    code: "LLMS_TXT_MISSING",
+    severity: "notice",
+    category: "ai-readiness",
+    title: "No llms.txt",
+    description: "No /llms.txt. It is a convention for coding agents and documentation sites (Lighthouse 13.3 audits it; Anthropic, OpenAI, Stripe, Vercel and Supabase publish one for their docs). No search engine or answer engine reads it: Google says it neither helps nor harms, and in a 137,000-domain study 97 percent of the files received no request in a month.",
+    impact: "None on search or AI answers. A documentation site gains a curated index for the agents that look for one.",
+    howToFix: "For a documentation site, publish /llms.txt: an H1 with the project name, a one-line blockquote description, then markdown links with a short description each (the Lighthouse criteria). For a marketing site, ignore this notice."
+  },
+  LLMS_TXT_INVALID: {
+    code: "LLMS_TXT_INVALID",
+    severity: "notice",
+    category: "ai-readiness",
+    title: "llms.txt does not follow the convention",
+    description: "The file exists but does not follow the llms.txt convention (an H1, a blockquote description, markdown links).",
+    impact: "The agents that read llms.txt (coding agents, Lighthouse\u2019s agentic audit) get less than intended; search and answer engines are unaffected either way.",
+    howToFix: 'Start the file with "# Project name", follow with "> one-line description", then sections of "- [Title](url): description" links. See https://llmstxt.org/.'
+  },
+  AI_BOT_BLOCKED_ALL: {
+    code: "AI_BOT_BLOCKED_ALL",
+    severity: "warning",
+    category: "ai-readiness",
+    title: "robots.txt disallows every AI crawler, the search ones included",
+    description: "Every AI crawler is disallowed: the search crawlers (OAI-SearchBot, Claude-SearchBot, PerplexityBot), the user-triggered fetchers (ChatGPT-User, Claude-User, Perplexity-User) and the training crawlers (GPTBot, ClaudeBot, CCBot, Google-Extended).",
+    impact: "The site is out of ChatGPT search, Claude search and Perplexity answers, and assistants cannot read a page a user pastes. Disallowing the training crawlers alone would have cost none of that.",
+    howToFix: `Keep the training crawlers disallowed if that is the policy, and allow the rest explicitly:
+
+User-agent: OAI-SearchBot
+User-agent: Claude-SearchBot
+User-agent: PerplexityBot
+User-agent: ChatGPT-User
+User-agent: Claude-User
+User-agent: Perplexity-User
+Allow: /`
+  },
+  AI_SEARCH_BOTS_DISALLOWED: {
+    code: "AI_SEARCH_BOTS_DISALLOWED",
+    severity: "warning",
+    category: "ai-readiness",
+    title: "robots.txt opts the site out of AI search answers",
+    description: 'These are the crawlers that build the index each assistant answers from. OpenAI: "Sites that are opted out of OAI-SearchBot will not be shown in ChatGPT search answers"; Anthropic documents the same for Claude-SearchBot; PerplexityBot is how Perplexity reads the web.',
+    impact: "The site is absent from those answers. This is independent of training: GPTBot and ClaudeBot can stay disallowed without this cost.",
+    howToFix: `Allow the search crawlers explicitly (an Allow in their own group wins over a wildcard Disallow):
+
+User-agent: OAI-SearchBot
+User-agent: Claude-SearchBot
+User-agent: PerplexityBot
+Allow: /`
+  },
+  AI_USER_FETCH_DISALLOWED: {
+    code: "AI_USER_FETCH_DISALLOWED",
+    severity: "warning",
+    category: "ai-readiness",
+    title: "robots.txt disallows the agents that fetch a page when a user asks",
+    description: "These agents retrieve one page because a user pasted its link or asked about it; they are not crawlers and visit nothing on their own.",
+    impact: "A user who asks ChatGPT, Claude or Perplexity about a page on this site gets an error instead of its content.",
+    howToFix: `Allow them explicitly:
+
+User-agent: ChatGPT-User
+User-agent: Claude-User
+User-agent: Perplexity-User
+Allow: /`
+  },
+  AI_TRAINING_BOTS_DISALLOWED: {
+    code: "AI_TRAINING_BOTS_DISALLOWED",
+    severity: "notice",
+    category: "ai-readiness",
+    title: "robots.txt disallows AI training crawlers",
+    description: "These crawlers collect model-training data only. OpenAI and Anthropic both document the training crawler (GPTBot, ClaudeBot) and the search crawler (OAI-SearchBot, Claude-SearchBot) as separate bots with separate consequences.",
+    impact: "None on search or AI answers. Reported so the choice is visible, not to change it.",
+    howToFix: "Nothing, if that is the policy. To allow training on the content, remove the Disallow for the crawler\u2019s group."
+  },
+  CLOUDFLARE_AI_CRAWLER_GATE_AMBIGUOUS: {
+    code: "CLOUDFLARE_AI_CRAWLER_GATE_AMBIGUOUS",
+    severity: "warning",
+    category: "ai-readiness",
+    title: "No explicit AI crawler rules on a Cloudflare-fronted site",
+    description: 'This site appears to be served through Cloudflare but robots.txt has no explicit Allow/Disallow rules for AI crawlers. Cloudflare blocks "mixed-use" AI crawlers by default on ad-hosting zones starting September 15, 2026, and is rolling out Pay Per Crawl / Pay Per Use gating beyond that.',
+    impact: "Without an explicit rule, whether AI crawlers (and future citation opportunities in ChatGPT, Claude, Perplexity, etc.) can reach this site now depends on Cloudflare account-level bot-management defaults, not on this codebase \u2014 a silent, invisible-to-git failure mode.",
+    howToFix: `Two ways to make your stance explicit, either works: (1) add a Content-Signal line to robots.txt - e.g. "Content-Signal: search=yes,ai-train=no,use=reference" - the format Cloudflare's AI Crawl Control update actually reads, or (2) add explicit User-agent rules for the search crawlers (OAI-SearchBot, Claude-SearchBot, PerplexityBot) and, separately, the training crawlers (GPTBot, ClaudeBot, CCBot, Google-Extended). Either way, confirm the matching allow/block posture in the Cloudflare dashboard under Bot Management \u2192 AI Crawl Control. If you'd rather charge than block, Cloudflare's Pay Per Crawl (AI Crawl Control \u2192 Payments tab) lets you set a per-crawl price instead of a flat allow/deny \u2014 worth a look if you get meaningful AI-crawler traffic.`
+  },
+  HIGH_JS_RENDERING_RATIO: {
+    code: "HIGH_JS_RENDERING_RATIO",
+    severity: "warning",
+    category: "ai-readiness",
+    title: "High JavaScript rendering required",
+    description: "More than 50% of page content requires JavaScript to render.",
+    impact: "AI crawlers may not see all content; they often use static HTML only.",
+    howToFix: "Implement server-side rendering or prerendering for critical content."
+  },
+  // ==================== PIXEL-BASED META CHECKS ====================
+  TITLE_TRUNCATED_SERP: {
+    code: "TITLE_TRUNCATED_SERP",
+    severity: "warning",
+    category: "on-page",
+    title: "Title will be truncated in SERP",
+    description: "Title exceeds 580 pixels and will be cut off in Google search results.",
+    impact: "Important information at the end of your title will not be visible.",
+    howToFix: "Shorten title to fit within 580 pixel width (approximately 50-60 characters)."
+  },
+  META_DESC_TRUNCATED_SERP: {
+    code: "META_DESC_TRUNCATED_SERP",
+    severity: "notice",
+    category: "on-page",
+    title: "Meta description will be truncated in SERP",
+    description: "Meta description exceeds 920 pixels on desktop.",
+    impact: "Your description may be cut off in search results.",
+    howToFix: "Shorten description to fit within 920 pixels (approximately 150-160 characters)."
+  },
+  // ==================== SOCIAL META TAGS (Enhanced) ====================
+  TWITTER_TITLE_MISSING: {
+    code: "TWITTER_TITLE_MISSING",
+    severity: "notice",
+    category: "social",
+    title: "Missing Twitter Card title",
+    description: "No twitter:title meta tag found.",
+    impact: "Twitter/X shares will use og:title or page title as fallback.",
+    howToFix: 'Add <meta name="twitter:title" content="Your Title">'
+  },
+  TWITTER_DESCRIPTION_MISSING: {
+    code: "TWITTER_DESCRIPTION_MISSING",
+    severity: "notice",
+    category: "social",
+    title: "Missing Twitter Card description",
+    description: "No twitter:description meta tag found.",
+    impact: "Twitter/X shares will use og:description or meta description as fallback.",
+    howToFix: 'Add <meta name="twitter:description" content="Your description">'
+  },
+  OG_IMAGE_WRONG_DIMENSIONS: {
+    code: "OG_IMAGE_WRONG_DIMENSIONS",
+    severity: "notice",
+    category: "social",
+    title: "Open Graph image wrong aspect ratio",
+    description: "OG image is not the recommended 1.91:1 aspect ratio (1200x630).",
+    impact: "Image may be cropped awkwardly on social platforms.",
+    howToFix: "Use an image with 1200x630 pixels (1.91:1 aspect ratio)."
+  },
+  OG_IMAGE_TOO_LARGE: {
+    code: "OG_IMAGE_TOO_LARGE",
+    severity: "warning",
+    category: "social",
+    title: "Open Graph image file too large",
+    description: "OG image exceeds 5MB file size limit.",
+    impact: "Social platforms may not display the image.",
+    howToFix: "Compress the image to under 5MB while maintaining quality."
+  },
+  SOCIAL_PROFILES_NOT_LINKED: {
+    code: "SOCIAL_PROFILES_NOT_LINKED",
+    severity: "notice",
+    category: "social",
+    title: "No social profile links found",
+    description: "Page has no links to social media profiles.",
+    impact: "Missed opportunity for social proof and brand presence.",
+    howToFix: "Add links to your social media profiles (Facebook, Twitter, LinkedIn, etc.)."
+  },
+  // ==================== LOCAL SEO ====================
+  LOCAL_BUSINESS_SCHEMA_MISSING: {
+    code: "LOCAL_BUSINESS_SCHEMA_MISSING",
+    severity: "notice",
+    category: "local-seo",
+    title: "Missing LocalBusiness schema",
+    description: "No LocalBusiness structured data found.",
+    impact: "Local business information won't appear in Google's local knowledge panel.",
+    howToFix: "Add LocalBusiness schema with name, address, phone, and hours."
+  },
+  ORGANIZATION_SCHEMA_MISSING: {
+    code: "ORGANIZATION_SCHEMA_MISSING",
+    severity: "notice",
+    category: "local-seo",
+    title: "Missing Organization schema",
+    description: "No Organization or Person structured data found.",
+    impact: "Search engines may not understand your brand identity.",
+    howToFix: "Add Organization schema with logo, contact info, and social profiles."
+  },
+  NAP_INCONSISTENT: {
+    code: "NAP_INCONSISTENT",
+    severity: "warning",
+    category: "local-seo",
+    title: "Inconsistent NAP information",
+    description: "Name, Address, Phone detected in multiple formats on page.",
+    impact: "Inconsistent business info can hurt local search rankings.",
+    howToFix: "Use consistent NAP format across all pages and match your Google Business Profile."
+  },
+  ADDRESS_NOT_DETECTED: {
+    code: "ADDRESS_NOT_DETECTED",
+    severity: "notice",
+    category: "local-seo",
+    title: "No business address detected",
+    description: "Could not find a physical address on this page.",
+    impact: "Local businesses should display their address for local SEO.",
+    howToFix: "Add your business address in a visible location and in LocalBusiness schema."
+  },
+  PHONE_NOT_DETECTED: {
+    code: "PHONE_NOT_DETECTED",
+    severity: "notice",
+    category: "local-seo",
+    title: "No phone number detected",
+    description: "Could not find a phone number on this page.",
+    impact: "Contact information helps with local SEO and user trust.",
+    howToFix: "Add your phone number in visible location and in LocalBusiness schema."
+  },
+  // ==================== SECURITY HEADERS ====================
+  CSP_MISSING: {
+    code: "CSP_MISSING",
+    severity: "notice",
+    category: "security",
+    title: "Missing Content-Security-Policy header",
+    description: "No Content-Security-Policy (CSP) header found.",
+    impact: "Site is more vulnerable to XSS and code injection attacks.",
+    howToFix: "Add a Content-Security-Policy header to control which resources can be loaded."
+  },
+  X_FRAME_OPTIONS_MISSING: {
+    code: "X_FRAME_OPTIONS_MISSING",
+    severity: "notice",
+    category: "security",
+    title: "Missing X-Frame-Options header",
+    description: "No X-Frame-Options header found.",
+    impact: "Site may be vulnerable to clickjacking attacks.",
+    howToFix: "Add X-Frame-Options: DENY or SAMEORIGIN header."
+  },
+  X_CONTENT_TYPE_OPTIONS_MISSING: {
+    code: "X_CONTENT_TYPE_OPTIONS_MISSING",
+    severity: "notice",
+    category: "security",
+    title: "Missing X-Content-Type-Options header",
+    description: "No X-Content-Type-Options header found.",
+    impact: "Browser may MIME-sniff content types, potentially executing malicious files.",
+    howToFix: "Add X-Content-Type-Options: nosniff header."
+  },
+  REFERRER_POLICY_MISSING: {
+    code: "REFERRER_POLICY_MISSING",
+    severity: "notice",
+    category: "security",
+    title: "Missing Referrer-Policy header",
+    description: "No Referrer-Policy header found.",
+    impact: "Browser may leak referrer information to third-party sites.",
+    howToFix: "Add Referrer-Policy: strict-origin-when-cross-origin header."
+  },
+  PERMISSIONS_POLICY_MISSING: {
+    code: "PERMISSIONS_POLICY_MISSING",
+    severity: "notice",
+    category: "security",
+    title: "Missing Permissions-Policy header",
+    description: "No Permissions-Policy (formerly Feature-Policy) header found.",
+    impact: "Cannot control which browser features your site can use.",
+    howToFix: "Add Permissions-Policy header to control camera, microphone, geolocation, etc."
+  },
+  // ==================== CONTENT FRESHNESS ====================
+  CONTENT_STALE: {
+    code: "CONTENT_STALE",
+    severity: "notice",
+    category: "content",
+    title: "Content appears stale",
+    description: "Last-Modified header shows content over 1 year old.",
+    impact: "Search engines may prioritize fresher content in results.",
+    howToFix: "Update content regularly and ensure Last-Modified header is accurate."
+  },
+  NO_LAST_MODIFIED: {
+    code: "NO_LAST_MODIFIED",
+    severity: "notice",
+    category: "content",
+    title: "No Last-Modified header",
+    description: "Server does not send Last-Modified header.",
+    impact: "Browsers and CDNs cannot efficiently cache content.",
+    howToFix: "Configure your server to send Last-Modified headers."
+  },
+  OG_UPDATED_TIME_MISSING: {
+    code: "OG_UPDATED_TIME_MISSING",
+    severity: "notice",
+    category: "content",
+    title: "Missing article:modified_time",
+    description: "No article:modified_time Open Graph tag found.",
+    impact: "Social platforms may not show content update dates.",
+    howToFix: 'Add <meta property="article:modified_time" content="2024-01-01T12:00:00Z">'
+  },
+  // ==================== PERFORMANCE (Enhanced) ====================
+  RENDER_BLOCKING_RESOURCES: {
+    code: "RENDER_BLOCKING_RESOURCES",
+    severity: "warning",
+    category: "performance",
+    title: "Render-blocking resources detected",
+    description: "CSS or JavaScript files block initial page render.",
+    impact: "Delays First Contentful Paint and user perception of speed.",
+    howToFix: "Inline critical CSS, defer non-critical JS, or use async/defer attributes."
+  },
+  DOM_SIZE_EXCESSIVE: {
+    code: "DOM_SIZE_EXCESSIVE",
+    severity: "warning",
+    category: "performance",
+    title: "Excessive DOM size",
+    description: "Page has more than 1500 DOM nodes.",
+    impact: "Large DOM increases memory usage and slows style calculations.",
+    howToFix: "Simplify page structure, lazy-load content, or paginate long lists."
+  },
+  DOM_DEPTH_EXCESSIVE: {
+    code: "DOM_DEPTH_EXCESSIVE",
+    severity: "notice",
+    category: "performance",
+    title: "Excessive DOM depth",
+    description: "DOM tree is more than 32 levels deep.",
+    impact: "Deep nesting slows CSS selector matching and layout calculations.",
+    howToFix: "Flatten your HTML structure where possible."
+  },
+  IMAGE_NOT_WEBP_AVIF: {
+    code: "IMAGE_NOT_WEBP_AVIF",
+    severity: "notice",
+    category: "images",
+    title: "Images not using modern formats",
+    description: "Images use JPEG/PNG instead of WebP/AVIF.",
+    impact: "Modern formats provide 25-50% smaller file sizes.",
+    howToFix: "Convert images to WebP or AVIF format with fallbacks."
+  },
+  NO_CDN_DETECTED: {
+    code: "NO_CDN_DETECTED",
+    severity: "notice",
+    category: "performance",
+    title: "No CDN detected",
+    description: "Static resources are not served from a CDN.",
+    impact: "Users far from your server experience slower load times.",
+    howToFix: "Use a CDN like Cloudflare, Fastly, or AWS CloudFront."
+  },
+  // ==================== TECHNOLOGY DETECTION ====================
+  WORDPRESS_DETECTED: {
+    code: "WORDPRESS_DETECTED",
+    severity: "notice",
+    category: "on-page",
+    title: "WordPress detected",
+    description: "Site is built with WordPress CMS.",
+    impact: "Informational - WordPress powers 40% of the web.",
+    howToFix: "Ensure WordPress core, themes, and plugins are up to date."
+  },
+  OUTDATED_JQUERY: {
+    code: "OUTDATED_JQUERY",
+    severity: "warning",
+    category: "security",
+    title: "Outdated jQuery version detected",
+    description: "Page uses a jQuery version with known vulnerabilities.",
+    impact: "Site may be vulnerable to security exploits.",
+    howToFix: "Update jQuery to the latest version (3.x or higher)."
+  },
+  OUTDATED_FRAMEWORK: {
+    code: "OUTDATED_FRAMEWORK",
+    severity: "warning",
+    category: "security",
+    title: "Outdated JavaScript framework detected",
+    description: "Page uses an outdated version of a JavaScript framework.",
+    impact: "May have security vulnerabilities or performance issues.",
+    howToFix: "Update to the latest stable version of the framework."
+  },
+  // ==================== KEYWORD DENSITY ====================
+  KEYWORD_STUFFING: {
+    code: "KEYWORD_STUFFING",
+    severity: "warning",
+    category: "content",
+    title: "Potential keyword stuffing detected",
+    description: "A keyword appears more than 3% of total word count.",
+    impact: "May trigger search engine spam filters.",
+    howToFix: "Write naturally and use keyword variations instead of repetition."
+  },
+  NO_KEYWORDS_IN_TITLE: {
+    code: "NO_KEYWORDS_IN_TITLE",
+    severity: "warning",
+    category: "on-page",
+    title: "Top keywords not in title",
+    description: "Most common page keywords are not present in the title tag.",
+    impact: "Title may not accurately reflect page content for search engines.",
+    howToFix: "Include your primary keyword in the title tag."
+  },
+  NO_KEYWORDS_IN_H1: {
+    code: "NO_KEYWORDS_IN_H1",
+    severity: "notice",
+    category: "on-page",
+    title: "Top keywords not in H1",
+    description: "Most common page keywords are not present in the H1 heading.",
+    impact: "H1 may not signal page topic effectively.",
+    howToFix: "Include your primary keyword in the H1 heading."
+  },
+  // ==================== ADDITIONAL CHECKS ====================
+  AMP_MISSING: {
+    code: "AMP_MISSING",
+    severity: "notice",
+    category: "mobile",
+    title: "No AMP version detected",
+    description: "Page does not have an Accelerated Mobile Page version.",
+    impact: "May load slower on mobile and miss Top Stories carousel eligibility.",
+    howToFix: "Consider implementing AMP for content-heavy pages."
+  },
+  AMP_INVALID: {
+    code: "AMP_INVALID",
+    severity: "warning",
+    category: "mobile",
+    title: "Invalid AMP markup",
+    description: "AMP page contains validation errors.",
+    impact: "Invalid AMP pages may not be served from Google AMP cache.",
+    howToFix: "Validate and fix AMP errors using the AMP Validator."
+  },
+  ADS_TXT_MISSING: {
+    code: "ADS_TXT_MISSING",
+    severity: "notice",
+    category: "crawlability",
+    title: "Missing ads.txt file",
+    description: "No ads.txt file found for ad inventory authorization.",
+    impact: "If running ads, unauthorized sellers may claim your inventory.",
+    howToFix: "Create an ads.txt file listing authorized ad sellers."
+  },
+  ADS_TXT_INVALID: {
+    code: "ADS_TXT_INVALID",
+    severity: "warning",
+    category: "crawlability",
+    title: "Invalid ads.txt format",
+    description: "ads.txt file contains syntax errors.",
+    impact: "Ad platforms may not recognize your authorized sellers.",
+    howToFix: "Validate ads.txt format using IAB ads.txt validator."
+  },
+  DMARC_MISSING: {
+    code: "DMARC_MISSING",
+    severity: "notice",
+    category: "security",
+    title: "Missing DMARC record",
+    description: "No DMARC DNS record found for email authentication.",
+    impact: "Emails from your domain may be spoofed or marked as spam.",
+    howToFix: 'Add a DMARC record to your DNS: _dmarc.yourdomain.com TXT "v=DMARC1; p=none"'
+  },
+  SPF_MISSING: {
+    code: "SPF_MISSING",
+    severity: "notice",
+    category: "security",
+    title: "Missing SPF record",
+    description: "No SPF DNS record found for email authentication.",
+    impact: "Emails from your domain may be marked as spam.",
+    howToFix: "Add an SPF record to your DNS with authorized mail servers."
+  },
+  SAFE_BROWSING_FLAGGED: {
+    code: "SAFE_BROWSING_FLAGGED",
+    severity: "error",
+    category: "security",
+    title: "Site flagged by Google Safe Browsing",
+    description: "Google has flagged this site for malware or phishing.",
+    impact: "Browsers will show warnings and traffic will plummet.",
+    howToFix: "Remove malware/phishing content and request review in Search Console."
+  },
+  PLAINTEXT_EMAIL: {
+    code: "PLAINTEXT_EMAIL",
+    severity: "notice",
+    category: "security",
+    title: "Email addresses in plain text",
+    description: "Email addresses found in page HTML without obfuscation.",
+    impact: "Email addresses can be harvested by spam bots.",
+    howToFix: 'Keep the mailto: link and give it descriptive link text ("Email us") instead of the address itself; a contact form is the other option. Obfuscation such as name[at]domain.com breaks the link for readers and screen readers and only belongs where an address must appear as text.'
+  },
+  DIRECTORY_LISTING_ENABLED: {
+    code: "DIRECTORY_LISTING_ENABLED",
+    severity: "warning",
+    category: "security",
+    title: "Directory listing enabled",
+    description: "Web server is configured to list directory contents.",
+    impact: "Exposes file structure and potentially sensitive files.",
+    howToFix: "Disable directory listing in your web server configuration."
+  },
+  FAVICON_NOT_ICO: {
+    code: "FAVICON_NOT_ICO",
+    severity: "notice",
+    category: "on-page",
+    title: "Favicon not in ICO format",
+    description: "Favicon is not in the traditional .ico format.",
+    impact: "Some older browsers may not display the favicon.",
+    howToFix: "Provide favicon.ico at site root in addition to PNG/SVG versions."
+  },
+  APPLE_TOUCH_ICON_MISSING: {
+    code: "APPLE_TOUCH_ICON_MISSING",
+    severity: "notice",
+    category: "mobile",
+    title: "Missing Apple Touch Icon",
+    description: "No apple-touch-icon link found.",
+    impact: "iOS users adding site to home screen will see a generic icon.",
+    howToFix: 'Add <link rel="apple-touch-icon" href="/apple-touch-icon.png">'
+  },
+  // ==================== ADVANCED SEO CHECKS ====================
+  // Featured Snippet Optimization
+  FAQ_SCHEMA_MISSING: {
+    code: "FAQ_SCHEMA_MISSING",
+    severity: "warning",
+    category: "structured-data",
+    title: "FAQ content without FAQPage schema",
+    description: "Question-format headings found but no FAQPage schema markup.",
+    impact: "Missing out on FAQ rich results and PAA box opportunities.",
+    howToFix: "If these headings introduce real question-and-answer content, add FAQPage structured data for those pairs. If they are headings that merely end in a question mark (research questions, section titles), no markup is appropriate: Google restricts FAQPage to genuine FAQ content and misuse risks a manual action."
+  },
+  // Internal Link Graph
+  NO_CONTEXTUAL_INTERNAL_LINKS: {
+    code: "NO_CONTEXTUAL_INTERNAL_LINKS",
+    severity: "warning",
+    category: "links",
+    title: "No contextual internal links",
+    description: "All internal links are in navigation/footer. No editorial links in content.",
+    impact: "Editorial links in content pass more SEO value than navigational links.",
+    howToFix: "Add relevant internal links within your main content to related pages."
+  },
+  LOW_EDITORIAL_LINKS: {
+    code: "LOW_EDITORIAL_LINKS",
+    severity: "notice",
+    category: "links",
+    title: "Few editorial internal links",
+    description: "Only a few editorial (in-content) internal links found.",
+    impact: "Editorial links with surrounding context provide stronger topical signals.",
+    howToFix: "Add 2-5 relevant internal links within your body content."
+  },
+  FIRST_LINK_GENERIC_ANCHOR: {
+    code: "FIRST_LINK_GENERIC_ANCHOR",
+    severity: "notice",
+    category: "links",
+    title: "First link uses generic anchor text",
+    description: 'First link to a page uses generic anchor like "click here" or "read more".',
+    impact: "Google may prioritize first link anchor for topic signals.",
+    howToFix: "Use descriptive, keyword-relevant anchor text for internal links."
+  },
+  TOO_MANY_INTERNAL_LINKS: {
+    code: "TOO_MANY_INTERNAL_LINKS",
+    severity: "warning",
+    category: "links",
+    title: "Excessive internal links",
+    description: "Page has over 100 internal links, which may dilute PageRank distribution.",
+    impact: "Too many links reduce the value passed to each linked page.",
+    howToFix: "Reduce internal links to the most important and relevant pages."
+  },
+  NO_INTERNAL_LINKS: {
+    code: "NO_INTERNAL_LINKS",
+    severity: "error",
+    category: "links",
+    title: "No internal links found",
+    description: "Page has no internal links to other pages on the site.",
+    impact: "Creates a dead end for users and search engine crawlers.",
+    howToFix: "Add relevant internal links to related content."
+  },
+  // Resource Hints
+  MISSING_PRECONNECT: {
+    code: "MISSING_PRECONNECT",
+    severity: "warning",
+    category: "performance",
+    title: "Missing preconnect hints for third-party origins",
+    description: "Third-party origins used without preconnect hints.",
+    impact: "Connection setup to third-party origins adds latency to resource loading.",
+    howToFix: "Add preconnect hints for critical third-party origins."
+  },
+  GOOGLE_FONTS_NO_PRECONNECT: {
+    code: "GOOGLE_FONTS_NO_PRECONNECT",
+    severity: "warning",
+    category: "performance",
+    title: "Google Fonts without preconnect",
+    description: "Google Fonts are used but preconnect hints are missing.",
+    impact: "Adds significant latency to font loading, affecting LCP.",
+    howToFix: "Add preconnect hints for fonts.googleapis.com and fonts.gstatic.com."
+  },
+  HERO_IMAGE_NOT_PRELOADED: {
+    code: "HERO_IMAGE_NOT_PRELOADED",
+    severity: "notice",
+    category: "performance",
+    title: "Hero image not preloaded",
+    description: 'The likely LCP image is neither preloaded nor marked fetchpriority="high".',
+    impact: "Preloading LCP images can improve Largest Contentful Paint.",
+    howToFix: 'Add <link rel="preload" href="hero-image.jpg" as="image"> for your LCP image.'
+  },
+  NO_CRITICAL_RESOURCE_PRELOAD: {
+    code: "NO_CRITICAL_RESOURCE_PRELOAD",
+    severity: "notice",
+    category: "performance",
+    title: "No critical resources preloaded",
+    description: "Page has render-blocking resources but no preload hints.",
+    impact: "Preloading critical resources can improve initial render time.",
+    howToFix: "Consider preloading critical CSS, fonts, or hero images."
+  },
+  EXCESSIVE_PRELOADS: {
+    code: "EXCESSIVE_PRELOADS",
+    severity: "warning",
+    category: "performance",
+    title: "Too many preload hints",
+    description: "Page has more than 10 preload hints.",
+    impact: "Preloading too many resources competes for bandwidth and can delay critical resources.",
+    howToFix: "Limit preloads to truly critical resources (2-5 maximum)."
+  },
+  ES_MODULES_NO_MODULEPRELOAD: {
+    code: "ES_MODULES_NO_MODULEPRELOAD",
+    severity: "notice",
+    category: "performance",
+    title: "ES modules without modulepreload",
+    description: "Page uses ES modules but no modulepreload hints are present.",
+    impact: "Modulepreload can parallelize module loading for faster execution.",
+    howToFix: 'Add <link rel="modulepreload" href="critical-module.js"> for critical modules.'
+  },
+  // E-E-A-T Signals
+  YMYL_NO_AUTHOR: {
+    code: "YMYL_NO_AUTHOR",
+    severity: "warning",
+    category: "content",
+    title: "YMYL content without author information",
+    description: "This appears to be YMYL (Your Money Your Life) content but has no visible author.",
+    impact: "Google prioritizes E-E-A-T signals heavily for YMYL topics.",
+    howToFix: "Add author byline with credentials, bio, and author schema."
+  },
+  YMYL_NO_EXPERTISE: {
+    code: "YMYL_NO_EXPERTISE",
+    severity: "warning",
+    category: "content",
+    title: "YMYL content without expertise signals",
+    description: "YMYL content lacks visible expertise indicators (credentials, qualifications).",
+    impact: "Expertise is crucial for YMYL content ranking.",
+    howToFix: 'Include author credentials, "reviewed by" statements, or cite expert sources.'
+  },
+  YMYL_NO_CITATIONS: {
+    code: "YMYL_NO_CITATIONS",
+    severity: "warning",
+    category: "content",
+    title: "YMYL content without authoritative citations",
+    description: "YMYL content has no links to authoritative sources (.gov, .edu, etc.).",
+    impact: "Citing authoritative sources builds trust for sensitive topics.",
+    howToFix: "Add citations to government, academic, or recognized industry sources."
+  },
+  NO_ORGANIZATION_SCHEMA: {
+    code: "NO_ORGANIZATION_SCHEMA",
+    severity: "notice",
+    category: "structured-data",
+    title: "Missing Organization schema",
+    description: "No Organization structured data found.",
+    impact: "Missed opportunity to establish organizational identity for E-E-A-T.",
+    howToFix: "Add Organization schema with name, logo, contact, and social profiles."
+  },
+  AUTHOR_NO_SCHEMA: {
+    code: "AUTHOR_NO_SCHEMA",
+    severity: "notice",
+    category: "structured-data",
+    title: "Author without Person schema",
+    description: "Author name is present but no Person structured data.",
+    impact: "Person schema helps Google understand author entity relationships.",
+    howToFix: "Add Person schema with sameAs links to author profiles."
+  },
+  NO_MODIFIED_DATE: {
+    code: "NO_MODIFIED_DATE",
+    severity: "notice",
+    category: "content",
+    title: "No content modification date",
+    description: "Content has published date but no last-modified date.",
+    impact: "Modified dates signal content freshness to search engines.",
+    howToFix: "Add article:modified_time meta tag or dateModified in schema."
+  },
+  // IndexNow
+  INDEXNOW_NOT_IMPLEMENTED: {
+    code: "INDEXNOW_NOT_IMPLEMENTED",
+    severity: "notice",
+    category: "crawlability",
+    title: "IndexNow not implemented",
+    description: "Site does not appear to have IndexNow instant indexing set up.",
+    impact: "Content changes reach Bing, Yandex and the engines that read Bing\u2019s index later. Bing tells publishers to pair an accurate sitemap lastmod with IndexNow so AI systems reference the current version of a page.",
+    howToFix: "Create a key at indexnow.org and implement the IndexNow protocol."
+  },
+  INDEXNOW_INVALID_KEY: {
+    code: "INDEXNOW_INVALID_KEY",
+    severity: "warning",
+    category: "crawlability",
+    title: "IndexNow key format invalid",
+    description: "The IndexNow key does not match expected formats.",
+    impact: "IndexNow submissions may fail with invalid key format.",
+    howToFix: "Use a valid key format: 32-character hex or UUID format."
+  },
+  // Content Science (Novel Checks)
+  ZIPF_KEYWORD_STUFFING: {
+    code: "ZIPF_KEYWORD_STUFFING",
+    severity: "warning",
+    category: "content",
+    title: "Unnatural keyword distribution detected",
+    description: "Content deviates from natural language patterns (Zipf's law). Possible keyword stuffing.",
+    impact: "Search engines can detect unnatural text patterns, potentially triggering spam filters.",
+    howToFix: "Reduce repetition of over-used keywords and use more natural language."
+  },
+  LOW_CONTENT_ENTROPY: {
+    code: "LOW_CONTENT_ENTROPY",
+    severity: "warning",
+    category: "content",
+    title: "Low vocabulary diversity (thin content signal)",
+    description: "Content entropy is low, indicating repetitive or thin content.",
+    impact: "Low diversity content may be seen as low-quality by search engines.",
+    howToFix: "Expand vocabulary, add more unique insights, and reduce repetitive phrases."
+  },
+  HIGH_CONTENT_REPETITION: {
+    code: "HIGH_CONTENT_REPETITION",
+    severity: "notice",
+    category: "content",
+    title: "High content repetition detected",
+    description: "Content shows high repetition pattern.",
+    impact: "Highly repetitive content provides less value and may hurt engagement.",
+    howToFix: "Vary your vocabulary and sentence structures. Avoid repeating the same phrases."
+  },
+  BM25_KEYWORD_MISSING: {
+    code: "BM25_KEYWORD_MISSING",
+    severity: "warning",
+    category: "on-page",
+    title: "Target keyword not found",
+    description: "A target keyword is not present in your content at all.",
+    impact: "Page unlikely to rank for this keyword without any mention of it.",
+    howToFix: "Add natural mentions of the target keyword in your content."
+  },
+  BM25_KEYWORD_SATURATED: {
+    code: "BM25_KEYWORD_SATURATED",
+    severity: "notice",
+    category: "on-page",
+    title: "Keyword over-optimized",
+    description: "Keyword found many times. Additional mentions provide diminishing returns.",
+    impact: "Over-optimization can trigger spam signals.",
+    howToFix: "Use semantic variations and related terms instead of exact repetition."
+  },
+  // Site Maturity
+  CONTENT_AUTHORITY_IMBALANCE: {
+    code: "CONTENT_AUTHORITY_IMBALANCE",
+    severity: "warning",
+    category: "content",
+    title: "Content-to-authority imbalance",
+    description: "Site has many pages but limited backlink signals. Content is unlikely to rank.",
+    impact: "Most of your content may be invisible to search engines due to low domain authority.",
+    howToFix: "Stop publishing new content. Focus 100% on link building until you see ranking improvements."
+  },
+  GROWING_SITE_NO_BLOG: {
+    code: "GROWING_SITE_NO_BLOG",
+    severity: "notice",
+    category: "content",
+    title: "Growing site without blog/content hub",
+    description: "Site is in growth phase but lacks a blog or content section.",
+    impact: "Blog content is essential for attracting backlinks and building topical authority.",
+    howToFix: "Create a blog section with linkable content assets (guides, research, tools)."
+  },
+  // Keyword Cannibalization
+  INTERNAL_CANNIBALIZATION_SIGNAL: {
+    code: "INTERNAL_CANNIBALIZATION_SIGNAL",
+    severity: "warning",
+    category: "content",
+    title: "Duplicate H1 tags on page",
+    description: "Page has multiple H1 tags with duplicates, which can dilute keyword focus.",
+    impact: "Multiple similar H1s can confuse search engines about page topic.",
+    howToFix: "Use a single, unique H1 that clearly defines the page topic."
+  },
+  TITLE_H1_KEYWORD_MISMATCH: {
+    code: "TITLE_H1_KEYWORD_MISMATCH",
+    severity: "warning",
+    category: "on-page",
+    title: "Title and H1 target different keywords",
+    description: "The title tag and H1 heading have no overlapping keywords.",
+    impact: "Search engines may be confused about the primary topic of the page.",
+    howToFix: "Align title and H1 to target the same primary keyword or topic."
+  },
+  // ==================== ASSET MINIFICATION ====================
+  CSS_NOT_MINIFIED: {
+    code: "CSS_NOT_MINIFIED",
+    severity: "warning",
+    category: "performance",
+    title: "CSS files not minified",
+    description: "CSS files contain unnecessary whitespace, comments, or unoptimized code.",
+    impact: "Unminified CSS increases file size and page load time.",
+    howToFix: "Use a CSS minifier (cssnano, clean-css) or ensure build tools minify CSS in production."
+  },
+  JS_NOT_MINIFIED: {
+    code: "JS_NOT_MINIFIED",
+    severity: "warning",
+    category: "performance",
+    title: "JavaScript files not minified",
+    description: "JavaScript files contain unnecessary whitespace, comments, or long variable names.",
+    impact: "Unminified JavaScript increases file size, parse time, and page load time.",
+    howToFix: "Use a JS minifier (Terser, UglifyJS) or ensure build tools minify JS in production."
+  },
+  // ==================== PAGE RESOURCES ====================
+  PAGE_RESOURCES_EXCESSIVE: {
+    code: "PAGE_RESOURCES_EXCESSIVE",
+    severity: "error",
+    category: "performance",
+    title: "Excessive number of page resources",
+    description: "Page makes over 100 HTTP requests for resources.",
+    impact: "Too many HTTP requests cause slow page loads due to connection overhead and browser limits.",
+    howToFix: "Combine CSS/JS files, use image sprites, lazy-load resources, remove unused dependencies."
+  },
+  PAGE_RESOURCES_HIGH: {
+    code: "PAGE_RESOURCES_HIGH",
+    severity: "warning",
+    category: "performance",
+    title: "High number of page resources",
+    description: "Page makes over 50 HTTP requests for resources.",
+    impact: "Many HTTP requests increase page load time, especially on mobile networks.",
+    howToFix: "Bundle CSS/JS files, lazy-load images below the fold, consider critical CSS inlining."
+  },
+  PAGE_RESOURCES_THIRD_PARTY_HIGH: {
+    code: "PAGE_RESOURCES_THIRD_PARTY_HIGH",
+    severity: "warning",
+    category: "performance",
+    title: "Many third-party resources",
+    description: "Page loads many resources from third-party domains.",
+    impact: "Third-party resources add latency and are outside your control.",
+    howToFix: "Self-host critical third-party resources when possible. Use preconnect hints for remaining."
+  },
+  PAGE_RESOURCES_MANY_IFRAMES: {
+    code: "PAGE_RESOURCES_MANY_IFRAMES",
+    severity: "warning",
+    category: "performance",
+    title: "Multiple iframes detected",
+    description: "Page contains multiple iframes, each loading its own document.",
+    impact: "Iframes significantly increase page weight and can block the main thread.",
+    howToFix: "Lazy-load iframes below the fold. Consider native embeds or facade patterns."
+  },
+  // ==================== RESPONSIVE CSS ====================
+  RESPONSIVE_NO_VIEWPORT: {
+    code: "RESPONSIVE_NO_VIEWPORT",
+    severity: "error",
+    category: "mobile",
+    title: "Missing viewport meta tag",
+    description: "No viewport meta tag found for responsive design.",
+    impact: "Without viewport meta, mobile browsers render at desktop width and scale down.",
+    howToFix: 'Add <meta name="viewport" content="width=device-width, initial-scale=1"> to <head>.'
+  },
+  RESPONSIVE_NO_MEDIA_QUERIES: {
+    code: "RESPONSIVE_NO_MEDIA_QUERIES",
+    severity: "warning",
+    category: "mobile",
+    title: "No CSS media queries detected",
+    description: "No @media queries found in stylesheets.",
+    impact: "Without media queries, the site uses fixed layouts that do not adapt to screen sizes.",
+    howToFix: "Add CSS media queries for different screen sizes. Use mobile-first approach."
+  },
+  RESPONSIVE_NO_MOBILE_BREAKPOINT: {
+    code: "RESPONSIVE_NO_MOBILE_BREAKPOINT",
+    severity: "warning",
+    category: "mobile",
+    title: "No mobile breakpoints detected",
+    description: "Media queries exist but none target mobile screen sizes.",
+    impact: "Site may not be optimized for mobile devices, hurting majority of traffic.",
+    howToFix: "Add media queries for mobile: @media (max-width: 768px) { ... }"
+  },
+  // ==================== LINKS RATIO ====================
+  LINKS_NO_INTERNAL: {
+    code: "LINKS_NO_INTERNAL",
+    severity: "warning",
+    category: "links",
+    title: "No internal links found",
+    description: "Page has no internal links to other pages on the site.",
+    impact: "Internal links help search engines discover pages and distribute link equity.",
+    howToFix: "Add relevant internal links to related content or navigation."
+  },
+  LINKS_NO_EXTERNAL: {
+    code: "LINKS_NO_EXTERNAL",
+    severity: "notice",
+    category: "links",
+    title: "No external links found",
+    description: "Page has no links to external websites.",
+    impact: "Linking to authoritative sources improves credibility and content context.",
+    howToFix: "Add links to high-quality external sources that support your content."
+  },
+  LINKS_RATIO_POOR: {
+    code: "LINKS_RATIO_POOR",
+    severity: "warning",
+    category: "links",
+    title: "Poor internal-to-external link ratio",
+    description: "Page has more external links than internal links.",
+    impact: "Too many external links can dilute page authority and may look spammy.",
+    howToFix: "Add more internal links. Aim for at least 2 internal links per external link."
+  },
+  // ==================== URL SAFETY (Local Hash Database) ====================
+  URL_SAFETY_KNOWN_THREAT: {
+    code: "URL_SAFETY_KNOWN_THREAT",
+    severity: "error",
+    category: "security",
+    title: "Website URL matches known threat database",
+    description: "Your website URL matches entries in the local threat database.",
+    impact: "Browsers and security tools may block access to your site. Search engines may remove you from results.",
+    howToFix: "Scan your site for malware, remove any malicious content, and request removal from threat databases."
+  },
+  URL_SAFETY_EXTERNAL_THREAT: {
+    code: "URL_SAFETY_EXTERNAL_THREAT",
+    severity: "error",
+    category: "security",
+    title: "External links to known malicious URLs",
+    description: "External links point to URLs flagged in threat databases.",
+    impact: "Linking to malicious sites harms visitors and damages your reputation and rankings.",
+    howToFix: "Remove all links to flagged URLs immediately."
+  },
+  URL_SAFETY_SUSPICIOUS_DOMAIN: {
+    code: "URL_SAFETY_SUSPICIOUS_DOMAIN",
+    severity: "warning",
+    category: "security",
+    title: "Website URL has suspicious characteristics",
+    description: "Your URL shows patterns commonly associated with phishing or malicious sites.",
+    impact: "Users and security tools may distrust your site.",
+    howToFix: "Use a trustworthy domain structure. Avoid patterns that mimic other brands or use suspicious TLDs."
+  },
+  URL_SAFETY_SUSPICIOUS_EXTERNAL: {
+    code: "URL_SAFETY_SUSPICIOUS_EXTERNAL",
+    severity: "warning",
+    category: "security",
+    title: "External links with suspicious characteristics",
+    description: "External links show patterns associated with phishing or malicious sites.",
+    impact: "Linking to suspicious sites can harm visitors and rankings.",
+    howToFix: "Review and remove or replace suspicious external links."
+  },
+  URL_SAFETY_SHORTENERS: {
+    code: "URL_SAFETY_SHORTENERS",
+    severity: "notice",
+    category: "security",
+    title: "External links use URL shorteners",
+    description: "External links use URL shorteners, hiding the actual destination.",
+    impact: "URL shorteners reduce trust and SEO link value.",
+    howToFix: "Replace shortened URLs with direct links to the destination."
+  },
+  // ==================== FRAMEWORK-SPECIFIC SEO ====================
+  REACT_CSR_DETECTED: {
+    code: "REACT_CSR_DETECTED",
+    severity: "error",
+    category: "framework",
+    title: "Client-side rendered React app detected",
+    description: "React apps without SSR send empty HTML to crawlers. Search engines may not index your content.",
+    impact: "Critical - your content is likely invisible to Google.",
+    howToFix: "Migrate to Next.js for automatic SSR/SSG, add prerendering with react-snap, or use react-helmet-async with a prerender service."
+  },
+  NEXTJS_NO_METADATA_API: {
+    code: "NEXTJS_NO_METADATA_API",
+    severity: "warning",
+    category: "framework",
+    title: "Not using Next.js Metadata API",
+    description: "Next.js 13+ has a built-in Metadata API that is more reliable than third-party solutions.",
+    impact: "Missing out on Next.js optimized SEO features.",
+    howToFix: "Use export const metadata or generateMetadata in your page/layout files."
+  },
+  VUE_CSR_DETECTED: {
+    code: "VUE_CSR_DETECTED",
+    severity: "error",
+    category: "framework",
+    title: "Client-side rendered Vue app detected",
+    description: "Vue apps without SSR send empty HTML to crawlers.",
+    impact: "Your content may not be indexed by search engines.",
+    howToFix: "Migrate to Nuxt for automatic SSR/SSG, or add SSR with @vue/server-renderer."
+  },
+  ANGULAR_NO_UNIVERSAL: {
+    code: "ANGULAR_NO_UNIVERSAL",
+    severity: "error",
+    category: "framework",
+    title: "Angular app without Universal (SSR)",
+    description: "Client-side Angular apps send empty HTML to crawlers.",
+    impact: "Your content may not be indexed by search engines.",
+    howToFix: "Add Angular Universal for SSR: ng add @angular/ssr"
+  },
+  WORDPRESS_NO_SEO_PLUGIN: {
+    code: "WORDPRESS_NO_SEO_PLUGIN",
+    severity: "warning",
+    category: "framework",
+    title: "No SEO plugin detected",
+    description: "WordPress benefits greatly from an SEO plugin like Yoast or Rank Math.",
+    impact: "Missing automated SEO features like sitemaps, schema, and meta tag management.",
+    howToFix: "Install Yoast SEO or Rank Math plugin."
+  },
+  WORDPRESS_NO_CACHING: {
+    code: "WORDPRESS_NO_CACHING",
+    severity: "warning",
+    category: "framework",
+    title: "No caching plugin detected",
+    description: "WordPress without caching is slow, hurting Core Web Vitals.",
+    impact: "Poor performance affects user experience and rankings.",
+    howToFix: "Install WP Super Cache, W3 Total Cache, or LiteSpeed Cache."
+  },
+  SPA_EMPTY_BODY: {
+    code: "SPA_EMPTY_BODY",
+    severity: "error",
+    category: "framework",
+    title: "Single Page App with empty body",
+    description: "Page body contains minimal content, suggesting client-side rendering without SSR.",
+    impact: "Search engines see an empty page and cannot index your content.",
+    howToFix: "Implement server-side rendering, static site generation, or prerendering."
+  },
+  FRAMEWORK_OUTDATED: {
+    code: "FRAMEWORK_OUTDATED",
+    severity: "warning",
+    category: "framework",
+    title: "Outdated framework version detected",
+    description: "Running an outdated version of your framework may have security vulnerabilities and SEO bugs.",
+    impact: "Potential security issues and missing SEO improvements.",
+    howToFix: "Update to the latest stable version of your framework."
+  }
+};
+
+// src/audit/checks/agent-experience.ts
+var SIGNAL_PATHS = [
+  { path: "/llms-full.txt", description: "Full-site content dump for AI agents \u2014 the fuller sibling of llms.txt, measured as fetched roughly 2x more often" },
+  { path: "/skill.md", description: "SKILL.md capability manifest (Anthropic Agent Skills convention)" },
+  { path: "/mcp", description: "MCP (Model Context Protocol) server, discoverable at a conventional path" },
+  { path: "/.well-known/mcp.json", description: "MCP server descriptor at the .well-known convention" },
+  { path: "/openapi.json", description: "OpenAPI spec \u2014 lets an agent discover and call your API directly instead of scraping HTML" },
+  { path: "/.well-known/ai-plugin.json", description: "AI plugin manifest (older but still-referenced convention for agent tool discovery)" }
+];
+async function fetchBody(baseUrl, path) {
+  try {
+    const url = new URL(path, baseUrl).href;
+    const response = await (0,_chunk_SWTM7CDR_mjs__WEBPACK_IMPORTED_MODULE_1__/* .httpGet */ .lx)(url, {
+      timeout: 8e3,
+      validateStatus: () => true
+    });
+    return { status: response.status, body: String(response.data ?? "") };
+  } catch {
+    return null;
+  }
+}
+async function pathExists(baseUrl, path, fallbackBody) {
+  const result = await fetchBody(baseUrl, path);
+  if (!result) return false;
+  if (result.status === 404) return false;
+  if (result.status < 200 || result.status >= 400) return false;
+  if (fallbackBody != null && result.body === fallbackBody) return false;
+  return true;
+}
+async function checkAgentExperience(baseUrl) {
+  const issues = [];
+  const probePath = `/__rankcli_ax_probe_${Math.random().toString(36).slice(2)}`;
+  const baseline = await fetchBody(baseUrl, probePath);
+  const fallbackBody = baseline && baseline.status >= 200 && baseline.status < 400 ? baseline.body : null;
+  const signals = await Promise.all(
+    SIGNAL_PATHS.map(async ({ path, description }) => ({
+      path,
+      description,
+      present: await pathExists(baseUrl, path, fallbackBody)
+    }))
+  );
+  const presentCount = signals.filter((s) => s.present).length;
+  const score = Math.round(presentCount / signals.length * 100);
+  return { issues, data: { signals, score } };
+}
+
+// src/audit/checks/ai-readiness.ts
+async function checkLlmsTxt(baseUrl) {
+  const issues = [];
+  const url = new URL("/llms.txt", baseUrl).href;
+  try {
+    const response = await (0,_chunk_SWTM7CDR_mjs__WEBPACK_IMPORTED_MODULE_1__/* .httpGet */ .lx)(url, {
+      timeout: 1e4,
+      validateStatus: () => true
+    });
+    if (response.status === 404 || response.status >= 400) {
+      issues.push({
+        ...ISSUE_DEFINITIONS.LLMS_TXT_MISSING,
+        affectedUrls: [url]
+      });
+      return {
+        issues,
+        data: { exists: false, valid: false, errors: ["File not found"] }
+      };
+    }
+    const content = response.data;
+    if ((0,_chunk_SWTM7CDR_mjs__WEBPACK_IMPORTED_MODULE_1__/* .looksLikeHtmlFallback */ .Bp)(content, response.headers?.["content-type"])) {
+      issues.push({
+        ...ISSUE_DEFINITIONS.LLMS_TXT_MISSING,
+        affectedUrls: [url]
+      });
+      return { issues, data: { exists: false, valid: false, errors: ["File not found (the site served HTML)"] } };
+    }
+    const lines = content.split("\n").filter((line) => line.trim());
+    const errors = [];
+    let valid = true;
+    if (lines.length === 0) {
+      errors.push("File is empty");
+      valid = false;
+    } else if (!lines[0].startsWith("#")) {
+      errors.push("File should start with a markdown heading (# Site Name)");
+      valid = false;
+    }
+    const hasDescription = content.toLowerCase().includes("## ") || content.length > 50;
+    if (!hasDescription) {
+      errors.push("File should contain meaningful content describing your site for AI");
+      valid = false;
+    }
+    if (!valid) {
+      issues.push({
+        ...ISSUE_DEFINITIONS.LLMS_TXT_INVALID,
+        affectedUrls: [url],
+        details: { errors }
+      });
+    }
+    return {
+      issues,
+      data: { exists: true, content, valid, errors }
+    };
+  } catch (error) {
+    issues.push({
+      ...ISSUE_DEFINITIONS.LLMS_TXT_MISSING,
+      affectedUrls: [url],
+      details: { error: error instanceof Error ? error.message : "Unknown error" }
+    });
+    return {
+      issues,
+      data: { exists: false, valid: false, errors: ["Failed to fetch"] }
+    };
+  }
+}
+function parseContentSignal(robotsTxtContent) {
+  for (const line of robotsTxtContent.split("\n")) {
+    const trimmed = line.trim();
+    if (trimmed.toLowerCase().startsWith("content-signal:")) {
+      return trimmed.substring(trimmed.indexOf(":") + 1).trim();
+    }
+  }
+  return null;
+}
+function parseRobotsGroups(content) {
+  const groups = /* @__PURE__ */ new Map();
+  let current = [];
+  let lastWasAgent = false;
+  for (const raw of content.split("\n")) {
+    const line = raw.replace(/#.*$/, "").trim();
+    if (!line) continue;
+    const colon = line.indexOf(":");
+    if (colon === -1) continue;
+    const directive = line.slice(0, colon).trim().toLowerCase();
+    const value = line.slice(colon + 1).trim();
+    if (directive === "user-agent") {
+      if (!lastWasAgent) current = [];
+      current.push(value.toLowerCase());
+      lastWasAgent = true;
+      for (const token of current) if (!groups.has(token)) groups.set(token, { disallowAll: false, allowRoot: false });
+      continue;
+    }
+    lastWasAgent = false;
+    if (directive === "disallow" && (value === "/" || value === "/*")) {
+      for (const token of current) groups.get(token).disallowAll = true;
+    } else if (directive === "allow" && (value === "/" || value === "/*")) {
+      for (const token of current) groups.get(token).allowRoot = true;
+    }
+  }
+  return groups;
+}
+function isDisallowed(bot, groups) {
+  const own = bot.robotsTokens.map((token) => groups.get(token)).filter((g) => !!g);
+  if (own.length > 0) return own.some((g) => g.disallowAll) && !own.some((g) => g.allowRoot);
+  const star = groups.get("*");
+  return !!star?.disallowAll;
+}
+function emptyClasses() {
+  return {
+    search: { allowed: [], disallowed: [] },
+    "ai-search": { allowed: [], disallowed: [] },
+    user: { allowed: [], disallowed: [] },
+    training: { allowed: [], disallowed: [] }
+  };
+}
+function allAllowed(robotsExists) {
+  const classes = emptyClasses();
+  for (const bot of KNOWN_BOTS) classes[bot.class].allowed.push(bot.name);
+  return { robotsExists, blockedBots: [], allowedBots: KNOWN_BOTS.map((b) => b.name), allBlocked: false, namedBots: [], contentSignal: null, classes };
+}
+async function checkAIBotBlocking(baseUrl) {
+  const issues = [];
+  const url = new URL("/robots.txt", baseUrl).href;
+  let content;
+  try {
+    const response = await (0,_chunk_SWTM7CDR_mjs__WEBPACK_IMPORTED_MODULE_1__/* .httpGet */ .lx)(url, { timeout: 1e4, validateStatus: () => true });
+    if (response.status >= 400 || (0,_chunk_SWTM7CDR_mjs__WEBPACK_IMPORTED_MODULE_1__/* .looksLikeHtmlFallback */ .Bp)(response.data, response.headers?.["content-type"])) {
+      return { issues, data: allAllowed(false) };
+    }
+    content = response.data;
+  } catch {
+    return { issues, data: allAllowed(false) };
+  }
+  const groups = parseRobotsGroups(content);
+  const classes = emptyClasses();
+  const blockedBots = [];
+  const allowedBots = [];
+  for (const bot of KNOWN_BOTS) {
+    if (isDisallowed(bot, groups)) {
+      classes[bot.class].disallowed.push(bot.name);
+      blockedBots.push(bot.name);
+    } else {
+      classes[bot.class].allowed.push(bot.name);
+      allowedBots.push(bot.name);
+    }
+  }
+  const aiBots = KNOWN_BOTS.filter((bot) => bot.class !== "search");
+  const allBlocked = aiBots.every((bot) => blockedBots.includes(bot.name));
+  const namedBots = aiBots.filter((bot) => bot.robotsTokens.some((token) => groups.has(token))).map((bot) => bot.name);
+  const names = (cls) => classes[cls].disallowed.join(", ");
+  if (allBlocked) {
+    issues.push({
+      ...ISSUE_DEFINITIONS.AI_BOT_BLOCKED_ALL,
+      affectedUrls: [url],
+      details: { blockedBots, classes }
+    });
+  } else {
+    if (classes["ai-search"].disallowed.length > 0) {
+      issues.push({
+        ...ISSUE_DEFINITIONS.AI_SEARCH_BOTS_DISALLOWED,
+        description: `robots.txt disallows ${names("ai-search")}. ${ISSUE_DEFINITIONS.AI_SEARCH_BOTS_DISALLOWED.description}`,
+        affectedUrls: [url],
+        details: { disallowed: classes["ai-search"].disallowed }
+      });
+    }
+    if (classes.user.disallowed.length > 0) {
+      issues.push({
+        ...ISSUE_DEFINITIONS.AI_USER_FETCH_DISALLOWED,
+        description: `robots.txt disallows ${names("user")}. ${ISSUE_DEFINITIONS.AI_USER_FETCH_DISALLOWED.description}`,
+        affectedUrls: [url],
+        details: { disallowed: classes.user.disallowed }
+      });
+    }
+    if (classes.training.disallowed.length > 0) {
+      issues.push({
+        ...ISSUE_DEFINITIONS.AI_TRAINING_BOTS_DISALLOWED,
+        description: `robots.txt disallows ${names("training")}. ${ISSUE_DEFINITIONS.AI_TRAINING_BOTS_DISALLOWED.description}`,
+        affectedUrls: [url],
+        details: { disallowed: classes.training.disallowed }
+      });
+    }
+  }
+  return {
+    issues,
+    data: { robotsExists: true, blockedBots, allowedBots, allBlocked, namedBots, contentSignal: parseContentSignal(content), classes }
+  };
+}
+function checkJSRenderingRatio(html, url) {
+  const issues = [];
+  const $ = cheerio__WEBPACK_IMPORTED_MODULE_0__/* .load */ .Hh(html);
+  const hasScripts = $('script:not([type="application/ld+json"])').length > 0;
+  $("script, style, noscript").remove();
+  const staticText = $("body").text().replace(/\s+/g, " ").trim();
+  const staticWordCount = staticText.split(/\s+/).filter((word) => word.length > 0).length;
+  const hasReactRoot = $("#root, #app, #__next, [data-reactroot]").length > 0;
+  const hasVueApp = $("#app[data-v-app], [data-v-]").length > 0;
+  const hasAngularApp = $("[ng-app], [data-ng-app]").length > 0;
+  const hasEmptyBody = staticWordCount < 50;
+  let ratio = 0;
+  if (hasEmptyBody && (hasReactRoot || hasVueApp || hasAngularApp)) {
+    ratio = 90;
+  } else if (hasReactRoot || hasVueApp || hasAngularApp) {
+    ratio = 50;
+  } else if (hasScripts && staticWordCount < 10) {
+    ratio = 60;
+  } else {
+    ratio = 10;
+  }
+  const hasNoScript = $("noscript").length > 0;
+  if (hasNoScript && ratio > 50) {
+    ratio -= 20;
+  }
+  if (ratio > 50) {
+    issues.push({
+      ...ISSUE_DEFINITIONS.HIGH_JS_RENDERING_RATIO,
+      affectedUrls: [url],
+      details: { ratio: `${ratio}%`, staticWordCount }
+    });
+  }
+  return {
+    issues,
+    data: { ratio, staticWordCount }
+  };
+}
+async function checkCloudflareAICrawlerGate(baseUrl, botBlocking) {
+  const issues = [];
+  let behindCloudflare = false;
+  try {
+    const response = await (0,_chunk_SWTM7CDR_mjs__WEBPACK_IMPORTED_MODULE_1__/* .httpGet */ .lx)(baseUrl, {
+      timeout: 1e4,
+      validateStatus: () => true
+    });
+    const server = response.headers["server"] || "";
+    behindCloudflare = server.toLowerCase().includes("cloudflare") || "cf-ray" in response.headers;
+  } catch {
+    behindCloudflare = false;
+  }
+  const hasExplicitAIRules = botBlocking.robotsExists && (botBlocking.namedBots.length > 0 || botBlocking.blockedBots.length > 0 || !!botBlocking.contentSignal);
+  const ambiguous = behindCloudflare && !hasExplicitAIRules;
+  if (ambiguous) {
+    issues.push({
+      ...ISSUE_DEFINITIONS.CLOUDFLARE_AI_CRAWLER_GATE_AMBIGUOUS,
+      affectedUrls: [baseUrl]
+    });
+  }
+  return {
+    issues,
+    data: { behindCloudflare, hasExplicitAIRules, ambiguous }
+  };
+}
+async function runAIReadinessChecks(baseUrl, html) {
+  const allIssues = [];
+  const llmsResult = await checkLlmsTxt(baseUrl);
+  allIssues.push(...llmsResult.issues);
+  const botResult = await checkAIBotBlocking(baseUrl);
+  allIssues.push(...botResult.issues);
+  const jsResult = checkJSRenderingRatio(html, baseUrl);
+  allIssues.push(...jsResult.issues);
+  const cfGateResult = await checkCloudflareAICrawlerGate(baseUrl, botResult.data);
+  allIssues.push(...cfGateResult.issues);
+  const agentExperienceResult = await checkAgentExperience(baseUrl);
+  allIssues.push(...agentExperienceResult.issues);
+  return {
+    issues: allIssues,
+    data: {
+      llmsTxt: llmsResult.data,
+      botBlocking: botResult.data,
+      jsRenderingRatio: jsResult.data.ratio,
+      cloudflareAIGate: cfGateResult.data,
+      agentExperience: agentExperienceResult.data
+    }
+  };
+}
+
+// src/analyzers/geo-analyzer.ts
+
+var AI_CRAWLERS = Object.fromEntries(
+  KNOWN_BOTS.map((bot) => [
+    bot.name,
+    {
+      userAgent: bot.name,
+      company: BOT_OPERATOR[bot.name] ?? "",
+      purpose: `${BOT_CLASS_LABEL[bot.class].replace(/s$/, "")}: blocking it costs ${bot.loses}`,
+      class: bot.class,
+      loses: bot.loses
+    }
+  ])
+);
+function visibilityBlocked(byClass) {
+  return [...byClass.search.blocked, ...byClass["ai-search"].blocked];
+}
+function analyzeRobotsTxtForAI(robotsTxt) {
+  const groups = parseRobotsGroups(robotsTxt);
+  const byClass = {
+    search: { allowed: [], blocked: [] },
+    "ai-search": { allowed: [], blocked: [] },
+    user: { allowed: [], blocked: [] },
+    training: { allowed: [], blocked: [] }
+  };
+  for (const bot of KNOWN_BOTS) {
+    (isDisallowed(bot, groups) ? byClass[bot.class].blocked : byClass[bot.class].allowed).push(bot.name);
+  }
+  const blocked = Object.keys(byClass).flatMap((cls) => byClass[cls].blocked);
+  const allowed = Object.keys(byClass).flatMap((cls) => byClass[cls].allowed);
+  const recommendations = [];
+  const list = (cls) => byClass[cls].blocked.join(", ");
+  if (byClass.search.blocked.length > 0) {
+    recommendations.push(`\u{1F6A8} ${list("search")} disallowed: the site is out of the index that most AI answers draw from, not only out of search.`);
+  }
+  if (byClass["ai-search"].blocked.length > 0) {
+    recommendations.push(`\u26A0\uFE0F ${list("ai-search")} disallowed: the site is out of those assistants' answers (OpenAI: a site opted out of OAI-SearchBot is not shown in ChatGPT search answers). Allow them in their own group; an Allow there wins over a wildcard Disallow.`);
+  }
+  if (byClass.user.blocked.length > 0) {
+    recommendations.push(`\u26A0\uFE0F ${list("user")} disallowed: these fetch one page because a user asked about it, so the assistant answers "I cannot access that page".`);
+  }
+  if (byClass.training.blocked.length > 0) {
+    recommendations.push(`\u2139\uFE0F ${list("training")} disallowed: training crawlers only. No search or answer visibility is lost; keep it if that is the policy.`);
+  }
+  if (recommendations.length === 0) {
+    recommendations.push("\u2705 Every crawler class is allowed in robots.txt. A CDN or WAF can still refuse them in front of the origin; `rankcli audit` fetches as each bot to check.");
+  }
+  return { allowed, blocked, byClass, recommendations };
+}
+function detectRenderingMode(html) {
+  const $ = cheerio__WEBPACK_IMPORTED_MODULE_0__/* .load */ .Hh(html);
+  const signals = [];
+  const hasNextData = html.includes("__NEXT_DATA__");
+  const hasNuxtData = html.includes("__NUXT__");
+  const hasGatsbyData = html.includes("___gatsby");
+  const hasAstroIsland = html.includes("astro-island");
+  const bodyText = $("body").text().replace(/\s+/g, " ").trim();
+  const hasMinimalContent = bodyText.length < 200;
+  const hasRootDiv = $("#root, #app, #__next, #__nuxt").length > 0;
+  const hasReactRoot = $("[data-reactroot]").length > 0;
+  const hasPrerender = $('meta[name="prerender-status-code"]').length > 0 || $('meta[name="fragment"]').attr("content") === "!";
+  const paragraphs = $("p").length;
+  const headings = $("h1, h2, h3, h4, h5, h6").length;
+  const hasSubstantialContent = paragraphs > 2 || headings > 2;
+  let serverSideRendered = false;
+  let jsRenderingRequired = false;
+  if (hasNextData || hasNuxtData || hasGatsbyData || hasAstroIsland) {
+    serverSideRendered = true;
+    signals.push("Meta-framework SSR detected");
+  }
+  if (hasMinimalContent && hasRootDiv) {
+    jsRenderingRequired = true;
+    signals.push("SPA with minimal server content detected");
+  }
+  if (hasSubstantialContent) {
+    serverSideRendered = true;
+    signals.push("Substantial HTML content present");
+  }
+  if (hasReactRoot && !hasNextData && hasMinimalContent) {
+    jsRenderingRequired = true;
+    signals.push("Client-side React app detected");
+  }
+  return {
+    serverSideRendered,
+    jsRenderingRequired,
+    hasPrerendering: hasPrerender,
+    contentInHTML: hasSubstantialContent,
+    signals
+  };
+}
+function analyzeContentStructure(html) {
+  const $ = cheerio__WEBPACK_IMPORTED_MODULE_0__/* .load */ .Hh(html);
+  const jsonLdScripts = $('script[type="application/ld+json"]');
+  let hasStructuredData = jsonLdScripts.length > 0;
+  let hasFAQSchema = false;
+  let hasHowToSchema = false;
+  let hasArticleSchema = false;
+  let hasProductSchema = false;
+  jsonLdScripts.each((_, el) => {
+    try {
+      const content = $(el).html() || "";
+      if (content.includes('"FAQPage"') || content.includes('"@type":"FAQPage"')) {
+        hasFAQSchema = true;
+      }
+      if (content.includes('"HowTo"') || content.includes('"@type":"HowTo"')) {
+        hasHowToSchema = true;
+      }
+      if (content.includes('"Article"') || content.includes('"BlogPosting"') || content.includes('"NewsArticle"')) {
+        hasArticleSchema = true;
+      }
+      if (content.includes('"Product"')) {
+        hasProductSchema = true;
+      }
+    } catch {
+    }
+  });
+  const hasBreadcrumbs = $('[itemtype*="BreadcrumbList"], .breadcrumb, .breadcrumbs, nav[aria-label*="breadcrumb"]').length > 0 || html.includes('"BreadcrumbList"');
+  const h1Count = $("h1").length;
+  const h2Count = $("h2").length;
+  const h3Count = $("h3").length;
+  let headingHierarchy = "poor";
+  if (h1Count === 1 && h2Count >= 2 && h3Count >= 0) {
+    headingHierarchy = "good";
+  } else if (h1Count === 1 && h2Count >= 1) {
+    headingHierarchy = "needs-work";
+  }
+  const contentSections = $('section, article, .section, [class*="section"]').length;
+  const listsAndTables = $("ul, ol, table, dl").length;
+  return {
+    hasStructuredData,
+    hasFAQSchema,
+    hasHowToSchema,
+    hasArticleSchema,
+    hasProductSchema,
+    hasBreadcrumbs,
+    headingHierarchy,
+    contentSections,
+    listsAndTables
+  };
+}
+function analyzeCitationReadiness(html) {
+  const $ = cheerio__WEBPACK_IMPORTED_MODULE_0__/* .load */ .Hh(html);
+  const bodyText = $("body").text();
+  const hasCitations = $('cite, blockquote, [class*="citation"], [class*="reference"]').length > 0 || /\[\d+\]|\(\d{4}\)/.test(bodyText);
+  const externalLinks = $('a[href^="http"]').filter((_, el) => {
+    const href = $(el).attr("href") || "";
+    return !href.includes(new URL(href).hostname);
+  });
+  const hasExternalLinks = externalLinks.length > 0;
+  const hasStatistics = /\d+%|\d+\s*(million|billion|thousand)|increased by \d+|decreased by \d+/i.test(bodyText);
+  const hasQuotes = $("blockquote, q").length > 0 || /"[^"]{20,}"/.test(bodyText);
+  const hasAuthorInfo = $('[rel="author"], .author, [class*="author"], [itemtype*="Person"]').length > 0 || $('meta[name="author"]').length > 0;
+  const hasPublishDate = $('time[datetime], meta[property="article:published_time"], .publish-date, .date').length > 0;
+  const hasLastModified = $('meta[property="article:modified_time"], .updated, .modified').length > 0;
+  const trustSignals = [];
+  if (hasCitations) trustSignals.push("Citations present");
+  if (hasExternalLinks) trustSignals.push("External source links");
+  if (hasStatistics) trustSignals.push("Statistical data");
+  if (hasQuotes) trustSignals.push("Expert quotes");
+  if (hasAuthorInfo) trustSignals.push("Author attribution");
+  if (hasPublishDate) trustSignals.push("Publish date");
+  if (hasLastModified) trustSignals.push("Last modified date");
+  return {
+    hasCitations,
+    hasExternalLinks,
+    hasStatistics,
+    hasQuotes,
+    hasAuthorInfo,
+    hasPublishDate,
+    hasLastModified,
+    trustSignals
+  };
+}
+function analyzeEntityExtraction(html) {
+  const $ = cheerio__WEBPACK_IMPORTED_MODULE_0__/* .load */ .Hh(html);
+  const bodyText = $("body").text();
+  const definedTerms = [];
+  $("dfn, abbr[title]").each((_, el) => {
+    const term = $(el).text().trim();
+    if (term) definedTerms.push(term);
+  });
+  const hasDefinitions = /is defined as|refers to|means that|is the process of/i.test(bodyText) || $('dfn, .definition, [class*="definition"]').length > 0;
+  const hasComparisons = /compared to|versus|vs\.|unlike|similar to|difference between/i.test(bodyText) || $('table[class*="comparison"], .comparison, [class*="versus"]').length > 0;
+  let questionAnswerPairs = 0;
+  $('details, .faq-item, [class*="question"], [class*="accordion"]').each(() => {
+    questionAnswerPairs++;
+  });
+  $("h2, h3, h4").each((_, el) => {
+    const text = $(el).text();
+    if (/^(what|how|why|when|where|who|which|can|does|is|are|should|will)\s/i.test(text) || text.endsWith("?")) {
+      questionAnswerPairs++;
+    }
+  });
+  const namedEntities = [];
+  $("strong, b").each((_, el) => {
+    const text = $(el).text().trim();
+    if (text.length > 2 && text.length < 50 && /^[A-Z]/.test(text)) {
+      if (!namedEntities.includes(text)) namedEntities.push(text);
+    }
+  });
+  return {
+    namedEntities: namedEntities.slice(0, 20),
+    // Limit to top 20
+    definedTerms,
+    hasDefinitions,
+    hasComparisons,
+    questionAnswerPairs
+  };
+}
+function calculateLLMSignals(structure, citation, entity, html) {
+  const $ = cheerio__WEBPACK_IMPORTED_MODULE_0__/* .load */ .Hh(html);
+  let contentClarity = 0;
+  if (structure.headingHierarchy === "good") contentClarity += 30;
+  else if (structure.headingHierarchy === "needs-work") contentClarity += 15;
+  contentClarity += Math.min(structure.listsAndTables * 5, 25);
+  contentClarity += Math.min(structure.contentSections * 5, 20);
+  if (structure.hasBreadcrumbs) contentClarity += 10;
+  contentClarity += entity.hasDefinitions ? 15 : 0;
+  contentClarity = Math.min(contentClarity, 100);
+  let factDensity = 0;
+  if (citation.hasStatistics) factDensity += 25;
+  if (citation.hasCitations) factDensity += 20;
+  if (citation.hasExternalLinks) factDensity += 15;
+  if (citation.hasQuotes) factDensity += 15;
+  factDensity += Math.min(entity.questionAnswerPairs * 5, 25);
+  factDensity = Math.min(factDensity, 100);
+  let structureQuality = 0;
+  if (structure.hasStructuredData) structureQuality += 25;
+  if (structure.hasFAQSchema) structureQuality += 20;
+  if (structure.hasArticleSchema) structureQuality += 15;
+  if (structure.hasHowToSchema) structureQuality += 15;
+  if (structure.hasProductSchema) structureQuality += 10;
+  structureQuality += structure.headingHierarchy === "good" ? 15 : 0;
+  structureQuality = Math.min(structureQuality, 100);
+  let citationQuality = 0;
+  citationQuality += citation.trustSignals.length * 12;
+  if (citation.hasAuthorInfo) citationQuality += 15;
+  if (citation.hasPublishDate && citation.hasLastModified) citationQuality += 15;
+  citationQuality = Math.min(citationQuality, 100);
+  const overallLLMFriendliness = Math.round(
+    contentClarity * 0.25 + factDensity * 0.25 + structureQuality * 0.3 + citationQuality * 0.2
+  );
+  return {
+    contentClarity,
+    factDensity,
+    structureQuality,
+    citationQuality,
+    overallLLMFriendliness
+  };
+}
+function generateGEOIssues(aiAccess, structure, citation, entity, llmSignals, url) {
+  const issues = [];
+  const blockedForAnswers = visibilityBlocked(aiAccess.byClass);
+  if (blockedForAnswers.length > 0) {
+    const allow = blockedForAnswers.map((bot) => `User-agent: ${bot}
+Allow: /`).join("\n\n");
+    issues.push({
+      code: "GEO_AI_CRAWLERS_BLOCKED",
+      severity: "critical",
+      category: "technical",
+      title: `${blockedForAnswers.length} crawler${blockedForAnswers.length === 1 ? "" : "s"} that AI answers draw from disallowed in robots.txt`,
+      description: `Disallowed: ${blockedForAnswers.join(", ")}. ${blockedForAnswers.map((bot) => `${bot}: ${AI_CRAWLERS[bot]?.loses ?? "visibility"}`).join("; ")}.`,
+      impact: "The site cannot appear in the answers those crawlers feed",
+      howToFix: `Allow them in robots.txt (training crawlers such as GPTBot and ClaudeBot can stay disallowed; that costs no visibility):
+
+${allow}`,
+      affectedUrls: [url]
+    });
+  }
+  if (aiAccess.byClass.user.blocked.length > 0) {
+    issues.push({
+      code: "GEO_AI_USER_FETCH_BLOCKED",
+      severity: "warning",
+      category: "technical",
+      title: `${aiAccess.byClass.user.blocked.length} user-triggered fetcher${aiAccess.byClass.user.blocked.length === 1 ? "" : "s"} disallowed in robots.txt`,
+      description: `Disallowed: ${aiAccess.byClass.user.blocked.join(", ")}. These fetch one page because a user pasted its link or asked about it; the assistant then reads nothing from the page.`,
+      impact: "A user who asks an assistant about this site gets an answer without the page",
+      howToFix: `Allow them in robots.txt:
+
+${aiAccess.byClass.user.blocked.map((bot) => `User-agent: ${bot}
+Allow: /`).join("\n\n")}`,
+      affectedUrls: [url]
+    });
+  }
+  if (aiAccess.jsRenderingRequired && !aiAccess.hasPrerendering) {
+    issues.push({
+      code: "GEO_JS_RENDERING_REQUIRED",
+      severity: "critical",
+      category: "technical",
+      title: "JavaScript rendering required - AI crawlers see blank page",
+      description: "Your site requires JavaScript to render content. Most AI crawlers (GPTBot, PerplexityBot) do not execute JavaScript and will see a blank page.",
+      impact: "Zero visibility in AI search - crawlers cannot access your content",
+      howToFix: "Implement Server-Side Rendering (SSR) or Static Site Generation (SSG). For React: use Next.js. For Vue: use Nuxt. Alternatively, implement a prerendering service.",
+      affectedUrls: [url]
+    });
+  }
+  if (!structure.hasStructuredData) {
+    issues.push({
+      code: "GEO_NO_STRUCTURED_DATA",
+      severity: "warning",
+      category: "technical",
+      title: "No JSON-LD structured data found",
+      description: "Structured data helps AI systems understand your content's context, entities, and relationships.",
+      impact: "AI systems may misunderstand or skip your content",
+      howToFix: "Add JSON-LD structured data. At minimum, include Organization, WebPage, and Article/Product schemas.",
+      affectedUrls: [url]
+    });
+  }
+  if (!structure.hasFAQSchema && entity.questionAnswerPairs > 0) {
+    issues.push({
+      code: "GEO_MISSING_FAQ_SCHEMA",
+      severity: "warning",
+      category: "technical",
+      title: "Q&A content without FAQPage schema",
+      description: `Found ${entity.questionAnswerPairs} question-answer pairs but no FAQPage schema. FAQ schema is excellent for AI search visibility.`,
+      impact: "Missing opportunity for featured snippets and AI citations",
+      howToFix: "Add FAQPage schema markup for your Q&A content. This dramatically increases chances of being cited by AI.",
+      affectedUrls: [url]
+    });
+  }
+  if (structure.headingHierarchy === "poor") {
+    issues.push({
+      code: "GEO_POOR_HEADING_STRUCTURE",
+      severity: "warning",
+      category: "content",
+      title: "Poor heading hierarchy hurts AI understanding",
+      description: "AI systems use heading structure to understand content organization. Your page lacks a clear H1 \u2192 H2 \u2192 H3 hierarchy.",
+      impact: "AI may struggle to extract key topics and relationships",
+      howToFix: "Structure content with one H1 (main topic), multiple H2s (subtopics), and H3s (details). Use question-format headings where appropriate.",
+      affectedUrls: [url]
+    });
+  }
+  if (!citation.hasCitations && !citation.hasExternalLinks) {
+    issues.push({
+      code: "GEO_NO_CITATIONS",
+      severity: "warning",
+      category: "content",
+      title: "No citations or source references",
+      description: "AI systems prioritize content with verifiable sources and citations. Your page lacks external references.",
+      impact: "Lower trust score in AI ranking - may not be cited as authoritative",
+      howToFix: "Add citations, link to authoritative sources, include statistics with references, and add expert quotes.",
+      affectedUrls: [url]
+    });
+  }
+  if (!citation.hasAuthorInfo) {
+    issues.push({
+      code: "GEO_NO_AUTHOR_INFO",
+      severity: "info",
+      category: "content",
+      title: "Missing author attribution",
+      description: "Author information helps establish E-E-A-T (Experience, Expertise, Authoritativeness, Trustworthiness) for AI systems.",
+      impact: "Lower credibility score in AI ranking algorithms",
+      howToFix: "Add author byline, link to author bio/profile, and consider adding author schema markup.",
+      affectedUrls: [url]
+    });
+  }
+  if (!citation.hasPublishDate || !citation.hasLastModified) {
+    issues.push({
+      code: "GEO_NO_DATES",
+      severity: "info",
+      category: "content",
+      title: "Missing publish/update dates",
+      description: "AI systems consider content freshness. Pages without dates may be considered outdated.",
+      impact: "May be deprioritized for time-sensitive queries",
+      howToFix: 'Add visible publish date and "last updated" date. Include datePublished and dateModified in schema.',
+      affectedUrls: [url]
+    });
+  }
+  if (llmSignals.overallLLMFriendliness < 40) {
+    issues.push({
+      code: "GEO_LOW_LLM_SCORE",
+      severity: "warning",
+      category: "content",
+      title: `Low AI-friendliness score: ${llmSignals.overallLLMFriendliness}/100`,
+      description: "Your content structure and signals are not optimized for AI consumption. AI systems may struggle to extract and cite your content.",
+      impact: "Significantly reduced chances of appearing in AI search results",
+      howToFix: "Improve content structure (clear headings, lists, tables), add citations and statistics, include FAQ sections, and add comprehensive schema markup.",
+      affectedUrls: [url]
+    });
+  }
+  return issues;
+}
+async function analyzeGEO(html, url, robotsTxt) {
+  const robotsAnalysis = analyzeRobotsTxtForAI(robotsTxt ?? "");
+  const aiCrawlerAccess = {
+    robotsTxtAllowsAI: visibilityBlocked(robotsAnalysis.byClass).length === 0 && robotsAnalysis.byClass.user.blocked.length === 0,
+    blockedCrawlers: robotsAnalysis.blocked,
+    allowedCrawlers: robotsAnalysis.allowed,
+    byClass: robotsAnalysis.byClass,
+    hasPrerendering: false,
+    jsRenderingRequired: false,
+    serverSideRendered: true
+  };
+  const renderingMode = detectRenderingMode(html);
+  aiCrawlerAccess.hasPrerendering = renderingMode.hasPrerendering;
+  aiCrawlerAccess.jsRenderingRequired = renderingMode.jsRenderingRequired;
+  aiCrawlerAccess.serverSideRendered = renderingMode.serverSideRendered;
+  const contentStructure = analyzeContentStructure(html);
+  const citationReadiness = analyzeCitationReadiness(html);
+  const entityExtraction = analyzeEntityExtraction(html);
+  const llmSignals = calculateLLMSignals(
+    contentStructure,
+    citationReadiness,
+    entityExtraction,
+    html
+  );
+  const issues = generateGEOIssues(
+    aiCrawlerAccess,
+    contentStructure,
+    citationReadiness,
+    entityExtraction,
+    llmSignals,
+    url
+  );
+  const recommendations = [];
+  const blockedForAnswers = visibilityBlocked(aiCrawlerAccess.byClass);
+  if (blockedForAnswers.length > 0) {
+    recommendations.push(`\u{1F6A8} URGENT: Allow ${blockedForAnswers.join(", ")} in robots.txt (AI answers draw from them)`);
+  }
+  if (aiCrawlerAccess.byClass.user.blocked.length > 0) {
+    recommendations.push(`Allow the user-triggered fetchers ${aiCrawlerAccess.byClass.user.blocked.join(", ")} in robots.txt`);
+  }
+  if (aiCrawlerAccess.byClass.training.blocked.length > 0) {
+    recommendations.push(`Training crawlers disallowed by policy (${aiCrawlerAccess.byClass.training.blocked.join(", ")}): no visibility cost`);
+  }
+  if (aiCrawlerAccess.jsRenderingRequired) {
+    recommendations.push("\u{1F6A8} URGENT: Implement SSR/SSG for AI crawler access");
+  }
+  if (!contentStructure.hasFAQSchema && entityExtraction.questionAnswerPairs > 0) {
+    recommendations.push("Add FAQPage schema for your Q&A content");
+  }
+  if (!contentStructure.hasStructuredData) {
+    recommendations.push("Add JSON-LD structured data (Article, Organization)");
+  }
+  if (citationReadiness.trustSignals.length < 3) {
+    recommendations.push("Add more trust signals: citations, statistics, author info");
+  }
+  if (contentStructure.listsAndTables < 2) {
+    recommendations.push("Add lists and tables - AI loves structured content");
+  }
+  if (!entityExtraction.hasDefinitions) {
+    recommendations.push("Add clear definitions for key terms");
+  }
+  if (entityExtraction.questionAnswerPairs < 3) {
+    recommendations.push("Add FAQ section with common questions");
+  }
+  let score = llmSignals.overallLLMFriendliness;
+  score -= blockedForAnswers.length * 10 + aiCrawlerAccess.byClass.user.blocked.length * 5;
+  if (aiCrawlerAccess.jsRenderingRequired && !aiCrawlerAccess.hasPrerendering) {
+    score -= 30;
+  }
+  if (contentStructure.hasFAQSchema) score += 10;
+  if (contentStructure.hasArticleSchema) score += 5;
+  if (aiCrawlerAccess.robotsTxtAllowsAI) score += 10;
+  score = Math.max(0, Math.min(100, score));
+  return {
+    score: Math.round(score),
+    aiCrawlerAccess,
+    contentStructure,
+    citationReadiness,
+    entityExtraction,
+    llmSignals,
+    issues,
+    recommendations
+  };
+}
+function generateAIFriendlyRobotsTxt(siteUrl) {
+  const names = (cls) => KNOWN_BOTS.filter((bot) => bot.class === cls).map((bot) => `User-agent: ${bot.name}`).join("\n");
+  return `# robots.txt
+# Generated by RankCLI - https://rankcli.dev
+# Four kinds of bot read a site, and blocking each costs something different; the groups
+# below say which. An Allow in a bot's own group wins over a wildcard Disallow.
+
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /admin/
+Disallow: /_next/static/
+Disallow: /private/
+
+# AI search crawlers: the index each assistant answers from. Disallowing one takes the site
+# out of that assistant's answers.
+${names("ai-search")}
+Allow: /
+
+# Fetchers that read one page because a user asked about it. Disallowing one means the
+# assistant cannot read a page a user pastes.
+${names("user")}
+Allow: /
+
+# Training crawlers: model-training data only. Allowed here; disallowing them costs no
+# search or answer visibility, so change this group to Disallow: / if that is the policy.
+${names("training")}
+Allow: /
+
+# Sitemap
+Sitemap: ${siteUrl}/sitemap.xml
+`;
+}
+var AI_CRAWLERS_INFO = AI_CRAWLERS;
+
+
+
+
+/***/ }),
+
 /***/ 8271:
 /***/ ((__unused_webpack___webpack_module__, __webpack_exports__, __nccwpck_require__) => {
 
@@ -58233,600 +61172,6 @@ function analyzeMobileSEO(html, url) {
     issues,
     recommendations
   };
-}
-
-
-
-
-/***/ }),
-
-/***/ 2934:
-/***/ ((__unused_webpack___webpack_module__, __webpack_exports__, __nccwpck_require__) => {
-
-/* harmony export */ __nccwpck_require__.d(__webpack_exports__, {
-/* harmony export */   L1: () => (/* binding */ crawlUrl),
-/* harmony export */   OU: () => (/* binding */ analyzeUrl),
-/* harmony export */   TT: () => (/* binding */ extractSchema),
-/* harmony export */   W1: () => (/* binding */ checkRobots),
-/* harmony export */   lD: () => (/* binding */ extractMeta),
-/* harmony export */   qq: () => (/* binding */ extractImages),
-/* harmony export */   rc: () => (/* binding */ extractLinks),
-/* harmony export */   u7: () => (/* binding */ checkSitemap),
-/* harmony export */   w9: () => (/* binding */ analyzeHeadings)
-/* harmony export */ });
-/* harmony import */ var _chunk_SWTM7CDR_mjs__WEBPACK_IMPORTED_MODULE_1__ = __nccwpck_require__(3103);
-/* harmony import */ var cheerio__WEBPACK_IMPORTED_MODULE_0__ = __nccwpck_require__(2612);
-
-
-// src/tools/crawl.ts
-
-async function crawlUrl(params) {
-  const { url } = params;
-  try {
-    const start = Date.now();
-    const response = await (0,_chunk_SWTM7CDR_mjs__WEBPACK_IMPORTED_MODULE_1__/* .httpGet */ .lx)(url, {
-      timeout: 3e4,
-      validateStatus: () => true
-    });
-    const loadTime = Date.now() - start;
-    const result = {
-      url,
-      html: response.data,
-      statusCode: response.status,
-      headers: response.headers,
-      loadTime
-    };
-    return { success: true, data: result };
-  } catch (error) {
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : "Unknown error crawling URL"
-    };
-  }
-}
-async function extractMeta(params) {
-  const { html, url } = params;
-  try {
-    const $ = cheerio__WEBPACK_IMPORTED_MODULE_0__/* .load */ .Hh(html);
-    const meta = {
-      title: $("title").text().trim() || void 0,
-      description: $('meta[name="description"]').attr("content")?.trim(),
-      canonical: $('link[rel="canonical"]').attr("href"),
-      robots: $('meta[name="robots"]').attr("content"),
-      viewport: $('meta[name="viewport"]').attr("content"),
-      charset: $("meta[charset]").attr("charset") || $('meta[http-equiv="Content-Type"]').attr("content"),
-      openGraph: {
-        title: $('meta[property="og:title"]').attr("content"),
-        description: $('meta[property="og:description"]').attr("content"),
-        image: $('meta[property="og:image"]').attr("content"),
-        url: $('meta[property="og:url"]').attr("content"),
-        type: $('meta[property="og:type"]').attr("content"),
-        siteName: $('meta[property="og:site_name"]').attr("content")
-      },
-      twitter: {
-        card: $('meta[name="twitter:card"]').attr("content"),
-        title: $('meta[name="twitter:title"]').attr("content"),
-        description: $('meta[name="twitter:description"]').attr("content"),
-        image: $('meta[name="twitter:image"]').attr("content"),
-        site: $('meta[name="twitter:site"]').attr("content")
-      },
-      other: {}
-    };
-    $("meta").each((_, el) => {
-      const name = $(el).attr("name") || $(el).attr("property");
-      const content = $(el).attr("content");
-      if (name && content && !name.startsWith("og:") && !name.startsWith("twitter:")) {
-        if (!["description", "robots", "viewport"].includes(name)) {
-          meta.other[name] = content;
-        }
-      }
-    });
-    return { success: true, data: meta };
-  } catch (error) {
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : "Error extracting meta"
-    };
-  }
-}
-async function analyzeHeadings(params) {
-  const { html } = params;
-  try {
-    const $ = cheerio__WEBPACK_IMPORTED_MODULE_0__/* .load */ .Hh(html);
-    const headings = [];
-    $("h1, h2, h3, h4, h5, h6").each((_, el) => {
-      const tag = el.tagName.toLowerCase();
-      headings.push({
-        tag,
-        text: $(el).text().trim(),
-        level: parseInt(tag.charAt(1), 10)
-      });
-    });
-    return { success: true, data: headings };
-  } catch (error) {
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : "Error analyzing headings"
-    };
-  }
-}
-async function extractImages(params) {
-  const { html } = params;
-  try {
-    const $ = cheerio__WEBPACK_IMPORTED_MODULE_0__/* .load */ .Hh(html);
-    const images = [];
-    $("img").each((_, el) => {
-      images.push({
-        src: $(el).attr("src") || "",
-        alt: $(el).attr("alt") || null,
-        width: $(el).attr("width"),
-        height: $(el).attr("height"),
-        loading: $(el).attr("loading")
-      });
-    });
-    return { success: true, data: images };
-  } catch (error) {
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : "Error extracting images"
-    };
-  }
-}
-async function extractLinks(params) {
-  const { html, baseUrl } = params;
-  try {
-    const $ = cheerio__WEBPACK_IMPORTED_MODULE_0__/* .load */ .Hh(html);
-    const links = [];
-    const baseHostname = new URL(baseUrl).hostname;
-    $("a[href]").each((_, el) => {
-      const href = $(el).attr("href") || "";
-      const rel = $(el).attr("rel") || "";
-      let isInternal = false;
-      try {
-        if (href.startsWith("/") || href.startsWith("#")) {
-          isInternal = true;
-        } else {
-          const linkHostname = new URL(href).hostname;
-          isInternal = linkHostname === baseHostname;
-        }
-      } catch {
-        isInternal = true;
-      }
-      links.push({
-        href,
-        text: $(el).text().trim(),
-        isInternal,
-        isNofollow: rel.includes("nofollow")
-      });
-    });
-    return { success: true, data: links };
-  } catch (error) {
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : "Error extracting links"
-    };
-  }
-}
-async function extractSchema(params) {
-  const { html } = params;
-  try {
-    const $ = cheerio__WEBPACK_IMPORTED_MODULE_0__/* .load */ .Hh(html);
-    const schemas = [];
-    $('script[type="application/ld+json"]').each((_, el) => {
-      try {
-        const content = $(el).html();
-        if (content) {
-          const data = JSON.parse(content);
-          schemas.push({
-            type: data["@type"] || "Unknown",
-            data
-          });
-        }
-      } catch {
-      }
-    });
-    return { success: true, data: schemas };
-  } catch (error) {
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : "Error extracting schema"
-    };
-  }
-}
-async function checkRobots(params) {
-  try {
-    const baseUrl = new URL(params.url);
-    const robotsUrl = `${baseUrl.protocol}//${baseUrl.host}/robots.txt`;
-    const response = await (0,_chunk_SWTM7CDR_mjs__WEBPACK_IMPORTED_MODULE_1__/* .httpGet */ .lx)(robotsUrl, {
-      timeout: 1e4,
-      validateStatus: () => true
-    });
-    if (response.status === 200) {
-      return {
-        success: true,
-        data: {
-          exists: true,
-          content: response.data,
-          url: robotsUrl
-        }
-      };
-    }
-    return {
-      success: true,
-      data: {
-        exists: false,
-        url: robotsUrl
-      }
-    };
-  } catch (error) {
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : "Error checking robots.txt"
-    };
-  }
-}
-async function checkSitemap(params) {
-  try {
-    const baseUrl = new URL(params.url);
-    const sitemapUrls = [
-      `${baseUrl.protocol}//${baseUrl.host}/sitemap.xml`,
-      `${baseUrl.protocol}//${baseUrl.host}/sitemap_index.xml`,
-      `${baseUrl.protocol}//${baseUrl.host}/sitemap/sitemap.xml`
-    ];
-    for (const sitemapUrl of sitemapUrls) {
-      try {
-        const response = await (0,_chunk_SWTM7CDR_mjs__WEBPACK_IMPORTED_MODULE_1__/* .httpGet */ .lx)(sitemapUrl, {
-          timeout: 1e4
-        });
-        if (response.status === 200 && response.data.includes("<?xml")) {
-          const $ = cheerio__WEBPACK_IMPORTED_MODULE_0__/* .load */ .Hh(response.data, { xmlMode: true });
-          const urlCount = $("url").length || $("sitemap").length;
-          return {
-            success: true,
-            data: {
-              exists: true,
-              url: sitemapUrl,
-              urlCount,
-              content: response.data.substring(0, 2e3)
-              // First 2KB
-            }
-          };
-        }
-      } catch {
-      }
-    }
-    return {
-      success: true,
-      data: {
-        exists: false
-      }
-    };
-  } catch (error) {
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : "Error checking sitemap"
-    };
-  }
-}
-
-// src/tools/analyzer.ts
-async function analyzeUrl(params) {
-  const { url } = params;
-  const issues = [];
-  try {
-    const crawlResult = await crawlUrl({ url });
-    if (!crawlResult.success || !crawlResult.data) {
-      return { success: false, error: `Failed to crawl URL: ${crawlResult.error}` };
-    }
-    const { html, statusCode, loadTime } = crawlResult.data;
-    if (statusCode !== 200) {
-      issues.push({
-        severity: "critical",
-        category: "technical",
-        code: "HTTP_ERROR",
-        message: `Page returned HTTP ${statusCode}`,
-        impact: "Search engines cannot index pages that return error codes"
-      });
-    }
-    const metaResult = await extractMeta({ html, url });
-    if (metaResult.success && metaResult.data) {
-      const meta = metaResult.data;
-      analyzeMeta(meta, url, issues);
-    }
-    const headingsResult = await analyzeHeadings({ html });
-    if (headingsResult.success && headingsResult.data) {
-      const headings = headingsResult.data;
-      analyzeHeadingStructure(headings, issues);
-    }
-    const imagesResult = await extractImages({ html });
-    if (imagesResult.success && imagesResult.data) {
-      const images = imagesResult.data;
-      analyzeImages(images, issues);
-    }
-    const schemaResult = await extractSchema({ html });
-    if (schemaResult.success) {
-      const schemas = schemaResult.data;
-      if (!schemas || schemas.length === 0) {
-        issues.push({
-          severity: "warning",
-          category: "schema",
-          code: "MISSING_SCHEMA",
-          message: "No JSON-LD structured data found",
-          impact: "Missing rich snippets in search results. Add Schema.org markup for your content type."
-        });
-      }
-    }
-    const robotsResult = await checkRobots({ url });
-    if (robotsResult.success) {
-      const robots = robotsResult.data;
-      if (!robots.exists) {
-        issues.push({
-          severity: "warning",
-          category: "technical",
-          code: "MISSING_ROBOTS",
-          message: "No robots.txt file found",
-          impact: "Provide crawling instructions to search engines with robots.txt"
-        });
-      }
-    }
-    const sitemapResult = await checkSitemap({ url });
-    if (sitemapResult.success) {
-      const sitemap = sitemapResult.data;
-      if (!sitemap.exists) {
-        issues.push({
-          severity: "warning",
-          category: "technical",
-          code: "MISSING_SITEMAP",
-          message: "No sitemap.xml found",
-          impact: "Sitemap helps search engines discover and index all your pages"
-        });
-      }
-    }
-    if (loadTime > 3e3) {
-      issues.push({
-        severity: loadTime > 5e3 ? "critical" : "warning",
-        category: "performance",
-        code: "SLOW_LOAD_TIME",
-        message: `Page load time is ${(loadTime / 1e3).toFixed(1)}s`,
-        impact: "Slow pages hurt user experience and search rankings. Target <2.5s LCP."
-      });
-    }
-    const score = calculateScore(issues);
-    const result = {
-      url,
-      score,
-      issues,
-      recommendations: generateRecommendations(issues)
-    };
-    return { success: true, data: result };
-  } catch (error) {
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : "Analysis failed"
-    };
-  }
-}
-function analyzeMeta(meta, url, issues) {
-  if (!meta.title) {
-    issues.push({
-      severity: "critical",
-      category: "meta",
-      code: "MISSING_TITLE",
-      message: "Missing title tag",
-      impact: "Title is the most important on-page SEO element. Every page needs a unique title.",
-      fix: {
-        file: "index.html",
-        before: null,
-        after: "<title>Your Page Title - Brand Name</title>"
-      }
-    });
-  } else if (meta.title.length < 30) {
-    issues.push({
-      severity: "warning",
-      category: "meta",
-      code: "TITLE_TOO_SHORT",
-      message: `Title too short (${meta.title.length} chars)`,
-      impact: "Longer titles provide more context. Aim for 50-60 characters.",
-      element: meta.title
-    });
-  } else if (meta.title.length > 60) {
-    issues.push({
-      severity: "warning",
-      category: "meta",
-      code: "TITLE_TOO_LONG",
-      message: `Title too long (${meta.title.length} chars)`,
-      impact: "Titles over 60 characters get truncated in search results.",
-      element: meta.title.substring(0, 60) + "..."
-    });
-  }
-  if (!meta.description) {
-    issues.push({
-      severity: "critical",
-      category: "meta",
-      code: "MISSING_META_DESC",
-      message: "Missing meta description",
-      impact: "Meta description appears in search results and affects click-through rate.",
-      fix: {
-        file: "index.html",
-        before: null,
-        after: '<meta name="description" content="A compelling description of your page in 150-160 characters." />'
-      }
-    });
-  } else if (meta.description.length < 120) {
-    issues.push({
-      severity: "warning",
-      category: "meta",
-      code: "META_DESC_TOO_SHORT",
-      message: `Meta description too short (${meta.description.length} chars)`,
-      impact: "Aim for 150-160 characters for optimal display in search results."
-    });
-  } else if (meta.description.length > 160) {
-    issues.push({
-      severity: "info",
-      category: "meta",
-      code: "META_DESC_TOO_LONG",
-      message: `Meta description may be truncated (${meta.description.length} chars)`,
-      impact: "Descriptions over 160 characters may be cut off in search results."
-    });
-  }
-  if (!meta.canonical) {
-    issues.push({
-      severity: "warning",
-      category: "technical",
-      code: "MISSING_CANONICAL",
-      message: "No canonical URL specified",
-      impact: "Canonical tags prevent duplicate content issues.",
-      fix: {
-        file: "index.html",
-        before: null,
-        after: `<link rel="canonical" href="${url}" />`
-      }
-    });
-  }
-  if (!meta.viewport) {
-    issues.push({
-      severity: "critical",
-      category: "technical",
-      code: "MISSING_VIEWPORT",
-      message: "Missing viewport meta tag",
-      impact: "Required for mobile-friendly pages. Google uses mobile-first indexing.",
-      fix: {
-        file: "index.html",
-        before: null,
-        after: '<meta name="viewport" content="width=device-width, initial-scale=1" />'
-      }
-    });
-  }
-  const missingOG = [];
-  if (!meta.openGraph.title) missingOG.push("og:title");
-  if (!meta.openGraph.description) missingOG.push("og:description");
-  if (!meta.openGraph.image) missingOG.push("og:image");
-  if (missingOG.length > 0) {
-    issues.push({
-      severity: "warning",
-      category: "social",
-      code: "MISSING_OG_TAGS",
-      message: `Missing Open Graph tags: ${missingOG.join(", ")}`,
-      impact: "Open Graph tags control how your page appears when shared on social media."
-    });
-  }
-  if (!meta.twitter.card) {
-    issues.push({
-      severity: "info",
-      category: "social",
-      code: "MISSING_TWITTER_CARD",
-      message: "Missing Twitter Card meta tags",
-      impact: "Twitter/X cards improve visibility when your content is shared."
-    });
-  }
-}
-function analyzeHeadingStructure(headings, issues) {
-  const h1s = headings.filter((h) => h.level === 1);
-  if (h1s.length === 0) {
-    issues.push({
-      severity: "critical",
-      category: "content",
-      code: "MISSING_H1",
-      message: "No H1 heading found",
-      impact: "Every page should have exactly one H1 that describes the main content."
-    });
-  } else if (h1s.length > 1) {
-    issues.push({
-      severity: "warning",
-      category: "content",
-      code: "MULTIPLE_H1",
-      message: `Multiple H1 headings found (${h1s.length})`,
-      impact: "Best practice is one H1 per page. Use H2-H6 for subsections.",
-      element: h1s.map((h) => h.text).join(", ")
-    });
-  }
-  let prevLevel = 0;
-  for (const h of headings) {
-    if (h.level > prevLevel + 1 && prevLevel > 0) {
-      issues.push({
-        severity: "info",
-        category: "content",
-        code: "SKIPPED_HEADING_LEVEL",
-        message: `Skipped heading level: H${prevLevel} to H${h.level}`,
-        impact: "Maintain proper heading hierarchy for accessibility and SEO."
-      });
-      break;
-    }
-    prevLevel = h.level;
-  }
-}
-function analyzeImages(images, issues) {
-  const missingAlt = images.filter((img) => !img.alt);
-  if (missingAlt.length > 0) {
-    issues.push({
-      severity: "warning",
-      category: "accessibility",
-      code: "IMAGES_MISSING_ALT",
-      message: `${missingAlt.length} image(s) missing alt text`,
-      impact: "Alt text is essential for accessibility and helps search engines understand images.",
-      element: missingAlt.slice(0, 3).map((i) => i.src).join(", ")
-    });
-  }
-  const missingDimensions = images.filter((img) => !img.width || !img.height);
-  if (missingDimensions.length > 0) {
-    issues.push({
-      severity: "info",
-      category: "performance",
-      code: "IMAGES_MISSING_DIMENSIONS",
-      message: `${missingDimensions.length} image(s) missing width/height`,
-      impact: "Specifying dimensions prevents layout shift (CLS)."
-    });
-  }
-}
-function calculateScore(issues) {
-  const weights = {
-    critical: 15,
-    warning: 5,
-    info: 1
-  };
-  let totalDeduction = 0;
-  for (const issue of issues) {
-    totalDeduction += weights[issue.severity];
-  }
-  return Math.max(0, Math.min(100, 100 - totalDeduction));
-}
-function generateRecommendations(issues) {
-  const recommendations = [];
-  const criticalCount = issues.filter((i) => i.severity === "critical").length;
-  const warningCount = issues.filter((i) => i.severity === "warning").length;
-  if (criticalCount > 0) {
-    recommendations.push({
-      priority: "high",
-      category: "immediate",
-      message: `Fix ${criticalCount} critical issue(s) first`,
-      impact: "Critical issues directly impact search visibility"
-    });
-  }
-  if (issues.some((i) => i.code === "MISSING_SCHEMA")) {
-    recommendations.push({
-      priority: "high",
-      category: "schema",
-      message: "Add JSON-LD structured data",
-      impact: "Enable rich snippets in search results"
-    });
-  }
-  if (issues.some((i) => i.code.includes("OG") || i.code.includes("TWITTER"))) {
-    recommendations.push({
-      priority: "medium",
-      category: "social",
-      message: "Complete social media meta tags",
-      impact: "Improve appearance when shared on social platforms"
-    });
-  }
-  if (warningCount > 3) {
-    recommendations.push({
-      priority: "medium",
-      category: "optimization",
-      message: `Address ${warningCount} warnings to improve score`,
-      impact: "Each fix improves overall SEO health"
-    });
-  }
-  return recommendations;
 }
 
 
@@ -59530,2857 +61875,644 @@ function generateSchemaTemplate(pageType, options) {
 
 /***/ }),
 
-/***/ 4688:
+/***/ 604:
 /***/ ((__unused_webpack___webpack_module__, __webpack_exports__, __nccwpck_require__) => {
 
 /* harmony export */ __nccwpck_require__.d(__webpack_exports__, {
-/* harmony export */   E0: () => (/* binding */ AI_CRAWLERS_INFO),
-/* harmony export */   FM: () => (/* binding */ runAIReadinessChecks),
-/* harmony export */   J6: () => (/* binding */ analyzeEntityExtraction),
-/* harmony export */   YR: () => (/* binding */ analyzeGEO),
-/* harmony export */   bG: () => (/* binding */ analyzeRobotsTxtForAI),
-/* harmony export */   d8: () => (/* binding */ analyzeContentStructure),
-/* harmony export */   g0: () => (/* binding */ analyzeCitationReadiness),
-/* harmony export */   jS: () => (/* binding */ KNOWN_BOTS),
-/* harmony export */   mT: () => (/* binding */ generateAIFriendlyRobotsTxt),
-/* harmony export */   rB: () => (/* binding */ ISSUE_DEFINITIONS),
-/* harmony export */   rl: () => (/* binding */ detectRenderingMode),
-/* harmony export */   z6: () => (/* binding */ calculateLLMSignals)
+/* harmony export */   L1: () => (/* binding */ crawlUrl),
+/* harmony export */   OU: () => (/* binding */ analyzeUrl),
+/* harmony export */   TT: () => (/* binding */ extractSchema),
+/* harmony export */   W1: () => (/* binding */ checkRobots),
+/* harmony export */   lD: () => (/* binding */ extractMeta),
+/* harmony export */   qq: () => (/* binding */ extractImages),
+/* harmony export */   rc: () => (/* binding */ extractLinks),
+/* harmony export */   u7: () => (/* binding */ checkSitemap),
+/* harmony export */   w9: () => (/* binding */ analyzeHeadings)
 /* harmony export */ });
-/* unused harmony exports AI_READINESS_NOTE, checkLlmsTxt, checkAIBotBlocking, checkJSRenderingRatio, generateGEOIssues */
 /* harmony import */ var _chunk_SWTM7CDR_mjs__WEBPACK_IMPORTED_MODULE_1__ = __nccwpck_require__(3103);
 /* harmony import */ var cheerio__WEBPACK_IMPORTED_MODULE_0__ = __nccwpck_require__(2612);
 
 
-// src/audit/checks/ai-bots.ts
-var KNOWN_BOTS = [
-  // Classic search indexes. 88 percent of ChatGPT citations come from the general search index
-  // (Ahrefs, 2026), so these matter for AI answers as much as for organic traffic.
-  {
-    name: "Googlebot",
-    class: "search",
-    robotsTokens: ["googlebot"],
-    userAgent: "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
-    loses: "Google Search and AI Overviews"
-  },
-  {
-    name: "bingbot",
-    class: "search",
-    robotsTokens: ["bingbot"],
-    userAgent: "Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)",
-    loses: "Bing and Copilot"
-  },
-  // AI search crawlers: the index each assistant answers from.
-  {
-    name: "OAI-SearchBot",
-    class: "ai-search",
-    robotsTokens: ["oai-searchbot"],
-    userAgent: "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; OAI-SearchBot/1.0; +https://openai.com/searchbot",
-    loses: "ChatGPT search answers"
-  },
-  {
-    name: "Claude-SearchBot",
-    class: "ai-search",
-    robotsTokens: ["claude-searchbot"],
-    userAgent: "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Claude-SearchBot/1.0; +Claude-SearchBot@anthropic.com)",
-    loses: "Claude search results"
-  },
-  {
-    name: "PerplexityBot",
-    class: "ai-search",
-    robotsTokens: ["perplexitybot"],
-    userAgent: "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; PerplexityBot/1.0; +https://perplexity.ai/perplexitybot)",
-    loses: "Perplexity answers"
-  },
-  // User-triggered fetchers: retrieve one page because a user pasted its link or asked about it.
-  {
-    name: "ChatGPT-User",
-    class: "user",
-    robotsTokens: ["chatgpt-user"],
-    userAgent: "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; ChatGPT-User/1.0; +https://openai.com/bot",
-    loses: "ChatGPT reading a page a user asks about"
-  },
-  {
-    name: "Claude-User",
-    class: "user",
-    robotsTokens: ["claude-user"],
-    userAgent: "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Claude-User/1.0; +Claude-User@anthropic.com)",
-    loses: "Claude reading a page a user asks about"
-  },
-  {
-    name: "Perplexity-User",
-    class: "user",
-    robotsTokens: ["perplexity-user"],
-    userAgent: "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Perplexity-User/1.0; +https://perplexity.ai/perplexity-user)",
-    loses: "Perplexity reading a page a user asks about"
-  },
-  // Training crawlers: model-training data, nothing a user sees. Both OpenAI and Anthropic
-  // document that disallowing these has no effect on search answers.
-  {
-    name: "GPTBot",
-    class: "training",
-    robotsTokens: ["gptbot"],
-    userAgent: "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; GPTBot/1.2; +https://openai.com/gptbot",
-    loses: "OpenAI's training corpus"
-  },
-  {
-    name: "ClaudeBot",
-    class: "training",
-    // Claude-Web and anthropic-ai are the older tokens still found in robots.txt files.
-    robotsTokens: ["claudebot", "claude-web", "anthropic-ai"],
-    userAgent: "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; ClaudeBot/1.0; +claudebot@anthropic.com)",
-    loses: "Anthropic's training corpus"
-  },
-  {
-    name: "CCBot",
-    class: "training",
-    robotsTokens: ["ccbot"],
-    userAgent: "CCBot/2.0 (https://commoncrawl.org/faq/)",
-    loses: "Common Crawl, which several models train on"
-  },
-  {
-    name: "Google-Extended",
-    class: "training",
-    robotsTokens: ["google-extended"],
-    userAgent: null,
-    loses: "Gemini's training data (Search is unaffected)"
-  },
-  {
-    name: "Bytespider",
-    class: "training",
-    robotsTokens: ["bytespider"],
-    userAgent: null,
-    loses: "ByteDance's training corpus"
-  },
-  {
-    name: "Applebot-Extended",
-    class: "training",
-    robotsTokens: ["applebot-extended"],
-    userAgent: null,
-    loses: "Apple's training data (Applebot itself, which powers Siri and Spotlight search, is unaffected)"
-  },
-  {
-    name: "meta-externalagent",
-    class: "training",
-    robotsTokens: ["meta-externalagent"],
-    userAgent: null,
-    loses: "Meta's training corpus"
-  },
-  {
-    name: "Amazonbot",
-    class: "training",
-    robotsTokens: ["amazonbot"],
-    userAgent: null,
-    loses: "Amazon's training data for Alexa"
-  },
-  {
-    name: "cohere-ai",
-    class: "training",
-    robotsTokens: ["cohere-ai"],
-    userAgent: null,
-    loses: "Cohere's training corpus"
-  },
-  {
-    name: "YouBot",
-    class: "ai-search",
-    robotsTokens: ["youbot"],
-    userAgent: null,
-    loses: "You.com answers"
-  }
-];
-var BOT_OPERATOR = {
-  Googlebot: "Google",
-  bingbot: "Microsoft",
-  "OAI-SearchBot": "OpenAI",
-  "Claude-SearchBot": "Anthropic",
-  PerplexityBot: "Perplexity",
-  "ChatGPT-User": "OpenAI",
-  "Claude-User": "Anthropic",
-  "Perplexity-User": "Perplexity",
-  GPTBot: "OpenAI",
-  ClaudeBot: "Anthropic",
-  CCBot: "Common Crawl",
-  "Google-Extended": "Google",
-  Bytespider: "ByteDance",
-  "Applebot-Extended": "Apple",
-  "meta-externalagent": "Meta",
-  Amazonbot: "Amazon",
-  "cohere-ai": "Cohere",
-  YouBot: "You.com"
-};
-var BOT_CLASS_LABEL = {
-  search: "search crawlers",
-  "ai-search": "AI search crawlers",
-  user: "user-triggered fetchers",
-  training: "AI training crawlers"
-};
+// src/tools/crawl.ts
 
-// src/audit/checks/ai-readiness.ts
-
-
-// src/audit/types.ts
-var AI_READINESS_NOTE = "AI Readiness measures hygiene on the levers the citation evidence supports: crawler access by bot class, indexability, freshness and answer-first structure. It does not predict citations; no published study shows that any score does.";
-var ISSUE_DEFINITIONS = {
-  // ==================== CRAWLABILITY ====================
-  ROBOTS_TXT_MISSING: {
-    code: "ROBOTS_TXT_MISSING",
-    severity: "warning",
-    category: "crawlability",
-    title: "Missing robots.txt",
-    description: "No robots.txt file found at the root of the domain.",
-    impact: "Search engines cannot determine crawling rules for your site.",
-    howToFix: "Create a robots.txt file at the root of your domain with appropriate directives."
-  },
-  ROBOTS_TXT_BLOCKS_ALL: {
-    code: "ROBOTS_TXT_BLOCKS_ALL",
-    severity: "error",
-    category: "crawlability",
-    title: "robots.txt blocks all crawlers",
-    description: 'The robots.txt file contains "Disallow: /" which blocks all search engines.',
-    impact: "Your entire site will not be indexed by search engines.",
-    howToFix: "Update robots.txt to allow crawling of important pages."
-  },
-  ROBOTS_TXT_SERVER_ERROR: {
-    code: "ROBOTS_TXT_SERVER_ERROR",
-    severity: "warning",
-    category: "crawlability",
-    title: "robots.txt returns a server error",
-    description: "Requesting /robots.txt returned a 5xx (or 429) status instead of the file or a 404.",
-    impact: 'Google treats a 5xx/429 robots.txt as "disallow everything" and stops crawling the whole site until it gets a real answer.',
-    howToFix: "Serve robots.txt with a 200 (or return a 404 if you have none). Check the server/CDN route for /robots.txt."
-  },
-  SITEMAP_MISSING: {
-    code: "SITEMAP_MISSING",
-    severity: "warning",
-    category: "crawlability",
-    title: "Missing XML sitemap",
-    description: "No sitemap.xml found at standard locations.",
-    impact: "Search engines may not discover all your pages efficiently.",
-    howToFix: "Create an XML sitemap and submit it to search engines."
-  },
-  SITEMAP_NOT_IN_ROBOTS: {
-    code: "SITEMAP_NOT_IN_ROBOTS",
-    severity: "notice",
-    category: "crawlability",
-    title: "Sitemap not referenced in robots.txt",
-    description: "The sitemap URL is not listed in robots.txt.",
-    impact: "Search engines may not find your sitemap automatically.",
-    howToFix: 'Add "Sitemap: https://yoursite.com/sitemap.xml" to robots.txt.'
-  },
-  SITEMAP_LASTMOD_MISSING: {
-    code: "SITEMAP_LASTMOD_MISSING",
-    severity: "notice",
-    category: "crawlability",
-    title: "Sitemap missing lastmod dates",
-    description: "No <lastmod> tags found on any URL entry in the sitemap.",
-    impact: "Search engines rely on lastmod as a freshness signal to prioritize recrawling changed pages.",
-    howToFix: "Add a <lastmod> tag (ISO 8601 date) to each <url> entry, reflecting when that page last actually changed."
-  },
-  SITEMAP_LASTMOD_INVALID: {
-    code: "SITEMAP_LASTMOD_INVALID",
-    severity: "warning",
-    category: "crawlability",
-    title: "Sitemap has invalid lastmod dates",
-    description: "One or more <lastmod> values are not valid dates, or are set in the future.",
-    impact: "Search engines may ignore lastmod entirely for this sitemap once they detect invalid values, losing the freshness signal for every URL in it.",
-    howToFix: "Use a real, valid ISO 8601 date (e.g. 2026-01-15 or 2026-01-15T10:00:00Z) reflecting the actual last-changed time - never a placeholder or future date."
-  },
-  SITEMAP_LASTMOD_UNIFORM: {
-    code: "SITEMAP_LASTMOD_UNIFORM",
-    severity: "notice",
-    category: "crawlability",
-    title: "Every sitemap lastmod is the same date",
-    description: "Every <url> in the sitemap carries the same <lastmod>. That is the build time, not when each page last changed.",
-    impact: "Google uses lastmod only while it proves consistently accurate and ignores it once it does not; Bing pairs an accurate lastmod with IndexNow so AI systems reference the current version of a page. A uniform value gives up the freshness signal for every URL.",
-    howToFix: "Emit each page\u2019s real last-changed date (the content\u2019s updated date, or the file\u2019s last commit), or omit <lastmod> rather than stamping the build time."
-  },
-  REDIRECT_CHAIN: {
-    code: "REDIRECT_CHAIN",
-    severity: "warning",
-    category: "crawlability",
-    title: "Redirect chain detected",
-    description: "Multiple redirects before reaching the final destination.",
-    impact: "Wastes crawl budget and reduces link equity passed to the final page.",
-    howToFix: "Update redirects to point directly to the final destination URL."
-  },
-  REDIRECT_LOOP: {
-    code: "REDIRECT_LOOP",
-    severity: "error",
-    category: "crawlability",
-    title: "Redirect loop detected",
-    description: "Redirects create an infinite loop.",
-    impact: "Page is completely inaccessible to users and search engines.",
-    howToFix: "Fix the redirect configuration to break the loop."
-  },
-  ORPHAN_PAGE: {
-    code: "ORPHAN_PAGE",
-    severity: "warning",
-    category: "crawlability",
-    title: "Orphan page (no internal links)",
-    description: "This page has no internal links pointing to it.",
-    impact: "Search engines may not discover this page, and it receives no link equity.",
-    howToFix: "Add internal links from relevant pages to this page."
-  },
-  // ==================== INDEXABILITY ====================
-  // Base severity for a noindexed page other than the audited root;
-  // on-page.ts raises it to 'error' on the site root (a noindexed homepage
-  // takes the whole site out of search).
-  NOINDEX_TAG: {
-    code: "NOINDEX_TAG",
-    severity: "warning",
-    category: "indexability",
-    title: "Page has noindex meta tag",
-    description: "The page contains a robots/googlebot meta tag with noindex (or none).",
-    impact: "This page will not appear in search results.",
-    howToFix: "Remove the noindex directive from the robots meta tag if you want this page indexed."
-  },
-  NOINDEX_HEADER: {
-    code: "NOINDEX_HEADER",
-    severity: "warning",
-    category: "indexability",
-    title: "Page sends X-Robots-Tag: noindex",
-    description: "The HTTP response carries an X-Robots-Tag header with noindex (or none).",
-    impact: "This page will not appear in search results, whatever the HTML says.",
-    howToFix: "Remove noindex from the X-Robots-Tag header in your server, CDN or hosting config."
-  },
-  HTTP_ERROR_STATUS: {
-    code: "HTTP_ERROR_STATUS",
-    severity: "error",
-    category: "indexability",
-    title: "Page returns an HTTP error status",
-    description: "The audited URL answered with a 4xx or 5xx status code.",
-    impact: "Search engines drop pages that return 4xx, and stop crawling pages (and eventually sites) that keep returning 5xx.",
-    howToFix: "Make the URL return 200. For a moved page use a 301 to its new address; for a server error check the application logs."
-  },
-  CANONICAL_MISSING: {
-    code: "CANONICAL_MISSING",
-    severity: "warning",
-    category: "indexability",
-    title: "Missing canonical tag",
-    description: "No canonical URL specified for this page.",
-    impact: "May cause duplicate content issues if the page is accessible via multiple URLs.",
-    howToFix: "Add a self-referencing canonical tag or point to the preferred URL."
-  },
-  CANONICAL_POINTS_TO_REDIRECT: {
-    code: "CANONICAL_POINTS_TO_REDIRECT",
-    severity: "error",
-    category: "indexability",
-    title: "Canonical points to redirect",
-    description: "The canonical URL redirects to a different page.",
-    impact: "Confuses search engines and may cause indexing issues.",
-    howToFix: "Update the canonical to point to the final destination URL."
-  },
-  CANONICAL_POINTS_TO_4XX: {
-    code: "CANONICAL_POINTS_TO_4XX",
-    severity: "error",
-    category: "indexability",
-    title: "Canonical points to 4XX page",
-    description: "The canonical URL returns a 4XX error.",
-    impact: "Search engines cannot index this page properly.",
-    howToFix: "Update the canonical to point to a valid URL."
-  },
-  MULTIPLE_CANONICALS: {
-    code: "MULTIPLE_CANONICALS",
-    severity: "error",
-    category: "indexability",
-    title: "Multiple canonical tags",
-    description: "Page has more than one canonical tag.",
-    impact: "Search engines may ignore all canonical hints.",
-    howToFix: "Remove duplicate canonical tags, keeping only one."
-  },
-  // ==================== ON-PAGE SEO ====================
-  TITLE_MISSING: {
-    code: "TITLE_MISSING",
-    severity: "error",
-    category: "on-page",
-    title: "Missing title tag",
-    description: "The page has no title tag.",
-    impact: "Critical ranking factor missing. Page will have poor search visibility.",
-    howToFix: "Add a descriptive title tag (50-60 characters)."
-  },
-  TITLE_TOO_SHORT: {
-    code: "TITLE_TOO_SHORT",
-    severity: "warning",
-    category: "on-page",
-    title: "Title tag too short",
-    description: "Title tag is less than 30 characters.",
-    impact: "Not utilizing the full space available in search results.",
-    howToFix: "Expand the title to 50-60 characters with relevant keywords."
-  },
-  TITLE_TOO_LONG: {
-    code: "TITLE_TOO_LONG",
-    severity: "warning",
-    category: "on-page",
-    title: "Title tag too long",
-    description: "Title tag exceeds 60 characters.",
-    impact: "Title will be truncated in search results.",
-    howToFix: "Shorten the title to under 60 characters."
-  },
-  TITLE_DUPLICATE: {
-    code: "TITLE_DUPLICATE",
-    severity: "warning",
-    category: "on-page",
-    title: "Duplicate title tag",
-    description: "Multiple pages have the same title.",
-    impact: "Can cause keyword cannibalization and confuse search engines.",
-    howToFix: "Ensure each page has a unique, descriptive title."
-  },
-  META_DESC_MISSING: {
-    code: "META_DESC_MISSING",
-    severity: "warning",
-    category: "on-page",
-    title: "Missing meta description",
-    description: "No meta description tag found.",
-    impact: "Search engines may use random page content as the snippet.",
-    howToFix: "Add a compelling meta description (150-160 characters)."
-  },
-  META_DESC_TOO_SHORT: {
-    code: "META_DESC_TOO_SHORT",
-    severity: "notice",
-    category: "on-page",
-    title: "Meta description too short",
-    description: "Meta description is less than 120 characters.",
-    impact: "Not fully utilizing the snippet space in search results.",
-    howToFix: "Expand to 150-160 characters with a compelling call-to-action."
-  },
-  META_DESC_TOO_LONG: {
-    code: "META_DESC_TOO_LONG",
-    severity: "notice",
-    category: "on-page",
-    title: "Meta description too long",
-    description: "Meta description exceeds 160 characters.",
-    impact: "Description may be truncated in search results.",
-    howToFix: "Shorten to under 160 characters."
-  },
-  META_DESC_DUPLICATE: {
-    code: "META_DESC_DUPLICATE",
-    severity: "warning",
-    category: "on-page",
-    title: "Duplicate meta description",
-    description: "Multiple pages have the same meta description.",
-    impact: "Reduces the uniqueness of your pages in search results.",
-    howToFix: "Write unique meta descriptions for each page."
-  },
-  H1_MISSING: {
-    code: "H1_MISSING",
-    severity: "error",
-    category: "on-page",
-    title: "Missing H1 heading",
-    description: "No H1 tag found on the page.",
-    impact: "Search engines use H1 to understand the main topic of the page.",
-    howToFix: "Add exactly one H1 tag that describes the main content."
-  },
-  H1_MULTIPLE: {
-    code: "H1_MULTIPLE",
-    severity: "warning",
-    category: "on-page",
-    title: "Multiple H1 headings",
-    description: "Page has more than one H1 tag.",
-    impact: "Can dilute the topical focus of the page.",
-    howToFix: "Use only one H1 per page. Use H2-H6 for subheadings."
-  },
-  H1_DUPLICATE_OF_TITLE: {
-    code: "H1_DUPLICATE_OF_TITLE",
-    severity: "notice",
-    category: "on-page",
-    title: "H1 identical to title tag",
-    description: "The H1 heading is exactly the same as the title tag.",
-    impact: "Missed opportunity to target additional keywords.",
-    howToFix: "Consider varying the H1 to cover related keywords."
-  },
-  HEADING_SKIP: {
-    code: "HEADING_SKIP",
-    severity: "notice",
-    category: "on-page",
-    title: "Skipped heading level",
-    description: "Heading hierarchy skips levels (e.g., H1 to H3).",
-    impact: "May confuse screen readers and reduce content structure clarity.",
-    howToFix: "Maintain proper heading hierarchy (H1 > H2 > H3, etc.)."
-  },
-  H2_MISSING: {
-    code: "H2_MISSING",
-    severity: "warning",
-    category: "on-page",
-    title: "No H2 headings found",
-    description: "No H2 tags were found on the page.",
-    impact: "H2 headings help structure content and are important for SEO and readability.",
-    howToFix: "Break your content into sections using H2 headings with relevant keywords."
-  },
-  // ==================== CONTENT ====================
-  THIN_CONTENT: {
-    code: "THIN_CONTENT",
-    severity: "warning",
-    category: "content",
-    title: "Thin content",
-    description: "Page has less than 300 words of text content.",
-    impact: "May be seen as low-quality by search engines.",
-    howToFix: "Add more valuable, relevant content to the page."
-  },
-  DUPLICATE_CONTENT: {
-    code: "DUPLICATE_CONTENT",
-    severity: "warning",
-    category: "content",
-    title: "Duplicate content detected",
-    description: "Significant content overlap with other pages.",
-    impact: "Search engines may filter out duplicate pages from results.",
-    howToFix: "Use canonical tags or differentiate the content."
-  },
-  LOW_TEXT_HTML_RATIO: {
-    code: "LOW_TEXT_HTML_RATIO",
-    severity: "notice",
-    category: "content",
-    title: "Low text-to-HTML ratio",
-    description: "Text content is less than 10% of total HTML.",
-    impact: "May indicate poor content or bloated HTML.",
-    howToFix: "Add more text content or reduce unnecessary HTML/scripts."
-  },
-  // ==================== LINKS ====================
-  BROKEN_INTERNAL_LINK: {
-    code: "BROKEN_INTERNAL_LINK",
-    severity: "error",
-    category: "links",
-    title: "Broken internal link",
-    description: "Internal link points to a page that returns 4XX error.",
-    impact: "Poor user experience and wasted crawl budget.",
-    howToFix: "Fix the broken link or remove it."
-  },
-  BROKEN_EXTERNAL_LINK: {
-    code: "BROKEN_EXTERNAL_LINK",
-    severity: "warning",
-    category: "links",
-    title: "Broken external link",
-    description: "External link points to a page that returns 4XX error.",
-    impact: "Poor user experience and potential trust issues.",
-    howToFix: "Update or remove the broken external link."
-  },
-  JS_ONLY_NAVIGATION: {
-    code: "JS_ONLY_NAVIGATION",
-    severity: "warning",
-    category: "links",
-    title: "JavaScript-only navigation detected",
-    description: "Navigation elements use onClick handlers without proper <a href> links.",
-    impact: "Search engine crawlers cannot follow JavaScript-only navigation. These links are invisible to crawlers, preventing page discovery and indexing.",
-    howToFix: "Replace onClick navigation with proper <a href> or <Link> components. In React, use react-router Link instead of navigate() in onClick handlers. Ensure all navigation renders as real anchor tags with href attributes."
-  },
-  TOO_MANY_LINKS: {
-    code: "TOO_MANY_LINKS",
-    severity: "notice",
-    category: "links",
-    title: "Too many on-page links",
-    description: "Page has more than 100 links.",
-    impact: "Dilutes PageRank passed to each linked page.",
-    howToFix: "Reduce the number of links to the most important ones."
-  },
-  NOFOLLOW_INTERNAL: {
-    code: "NOFOLLOW_INTERNAL",
-    severity: "notice",
-    category: "links",
-    title: "Nofollow on internal link",
-    description: 'Internal link has rel="nofollow" attribute.',
-    impact: "Prevents PageRank from flowing to important pages.",
-    howToFix: "Remove nofollow from internal links unless intentional."
-  },
-  // ==================== IMAGES ====================
-  IMG_ALT_MISSING: {
-    code: "IMG_ALT_MISSING",
-    severity: "warning",
-    category: "images",
-    title: "Image missing alt text",
-    description: "Image has no alt attribute.",
-    impact: "Poor accessibility and missed SEO opportunity.",
-    howToFix: "Add descriptive alt text to all images."
-  },
-  IMG_ALT_EMPTY: {
-    code: "IMG_ALT_EMPTY",
-    severity: "notice",
-    category: "images",
-    title: "Image has empty alt text",
-    description: 'Image has alt="" (empty alt attribute).',
-    impact: "Acceptable for decorative images but not for content images.",
-    howToFix: "Add descriptive alt text if the image conveys information."
-  },
-  IMG_NO_DIMENSIONS: {
-    code: "IMG_NO_DIMENSIONS",
-    severity: "notice",
-    category: "images",
-    title: "Image missing dimensions",
-    description: "Image lacks width and height attributes.",
-    impact: "Causes layout shift (CLS) when image loads.",
-    howToFix: "Add width and height attributes to all images."
-  },
-  IMG_TOO_LARGE: {
-    code: "IMG_TOO_LARGE",
-    severity: "warning",
-    category: "images",
-    title: "Image file too large",
-    description: "Image file size exceeds 200KB.",
-    impact: "Slows down page load time.",
-    howToFix: "Compress and optimize images. Consider WebP format."
-  },
-  IMG_BROKEN: {
-    code: "IMG_BROKEN",
-    severity: "error",
-    category: "images",
-    title: "Broken image",
-    description: "Image URL returns 4XX error.",
-    impact: "Poor user experience with missing images.",
-    howToFix: "Fix the image URL or replace with a working image."
-  },
-  // ==================== STRUCTURED DATA ====================
-  SCHEMA_MISSING: {
-    code: "SCHEMA_MISSING",
-    severity: "warning",
-    category: "structured-data",
-    title: "No structured data found",
-    description: "Page has no JSON-LD or microdata.",
-    impact: "Missing opportunity for rich snippets in search results.",
-    howToFix: "Add appropriate Schema.org markup for your content type."
-  },
-  SCHEMA_INVALID: {
-    code: "SCHEMA_INVALID",
-    severity: "error",
-    category: "structured-data",
-    title: "Invalid structured data",
-    description: "JSON-LD contains syntax errors.",
-    impact: "Search engines cannot parse the structured data.",
-    howToFix: "Fix JSON syntax errors and validate with Google Rich Results Test."
-  },
-  SCHEMA_MISSING_REQUIRED: {
-    code: "SCHEMA_MISSING_REQUIRED",
-    severity: "warning",
-    category: "structured-data",
-    title: "Missing required schema properties",
-    description: "Schema markup is missing required properties.",
-    impact: "May not qualify for rich snippets.",
-    howToFix: "Add all required properties for the schema type."
-  },
-  // ==================== PERFORMANCE ====================
-  SLOW_PAGE: {
-    code: "SLOW_PAGE",
-    severity: "warning",
-    category: "performance",
-    title: "Slow page load time",
-    description: "Page takes more than 3 seconds to load.",
-    impact: "High bounce rates and potential ranking penalty.",
-    howToFix: "Optimize images, enable caching, minimize CSS/JS."
-  },
-  SLOW_TTFB: {
-    code: "SLOW_TTFB",
-    severity: "warning",
-    category: "performance",
-    title: "Slow Time to First Byte (TTFB)",
-    description: "Server response time exceeds 600ms.",
-    impact: "Delays entire page load and affects Core Web Vitals.",
-    howToFix: "Optimize server configuration, use caching, consider CDN."
-  },
-  LCP_POOR: {
-    code: "LCP_POOR",
-    severity: "error",
-    category: "performance",
-    title: "Poor Largest Contentful Paint (LCP)",
-    description: "LCP exceeds 2.5 seconds.",
-    impact: "Direct Core Web Vitals ranking factor.",
-    howToFix: "Optimize hero images, preload critical resources."
-  },
-  CLS_POOR: {
-    code: "CLS_POOR",
-    severity: "error",
-    category: "performance",
-    title: "Poor Cumulative Layout Shift (CLS)",
-    description: "CLS exceeds 0.1.",
-    impact: "Direct Core Web Vitals ranking factor.",
-    howToFix: "Set image dimensions, avoid inserting content above existing content."
-  },
-  HTML_TOO_LARGE: {
-    code: "HTML_TOO_LARGE",
-    severity: "warning",
-    category: "performance",
-    title: "HTML document too large",
-    description: "HTML size exceeds 300KB.",
-    impact: "Increases load time and memory usage.",
-    howToFix: "Reduce inline CSS/JS, remove unnecessary HTML."
-  },
-  UNCOMPRESSED: {
-    code: "UNCOMPRESSED",
-    severity: "warning",
-    category: "performance",
-    title: "Uncompressed resources",
-    description: "Page is not served with gzip/brotli compression.",
-    impact: "Larger file transfer sizes slow down the page.",
-    howToFix: "Enable gzip or brotli compression on your server."
-  },
-  NO_CACHE: {
-    code: "NO_CACHE",
-    severity: "notice",
-    category: "performance",
-    title: "Missing cache headers",
-    description: "Page lacks Cache-Control or Expires headers.",
-    impact: "Browser cannot cache resources, causing repeated downloads.",
-    howToFix: "Add appropriate cache headers for static resources."
-  },
-  // ==================== SECURITY ====================
-  NOT_HTTPS: {
-    code: "NOT_HTTPS",
-    severity: "error",
-    category: "security",
-    title: "Page not served over HTTPS",
-    description: "Page is accessible via HTTP instead of HTTPS.",
-    impact: "Browser warnings, user distrust, and ranking penalty.",
-    howToFix: "Install SSL certificate and redirect HTTP to HTTPS."
-  },
-  MIXED_CONTENT: {
-    code: "MIXED_CONTENT",
-    severity: "error",
-    category: "security",
-    title: "Mixed content",
-    description: "HTTPS page loads resources over HTTP.",
-    impact: "Browser may block resources or show security warnings.",
-    howToFix: "Update all resource URLs to use HTTPS."
-  },
-  CERT_EXPIRING: {
-    code: "CERT_EXPIRING",
-    severity: "warning",
-    category: "security",
-    title: "SSL certificate expiring soon",
-    description: "SSL certificate expires within 30 days.",
-    impact: "Site will become insecure when certificate expires.",
-    howToFix: "Renew your SSL certificate before expiration."
-  },
-  HSTS_MISSING: {
-    code: "HSTS_MISSING",
-    severity: "notice",
-    category: "security",
-    title: "Missing HSTS header",
-    description: "Strict-Transport-Security header not set.",
-    impact: "Users may be vulnerable to downgrade attacks.",
-    howToFix: "Add HSTS header to enforce HTTPS."
-  },
-  // ==================== MOBILE ====================
-  VIEWPORT_MISSING: {
-    code: "VIEWPORT_MISSING",
-    severity: "error",
-    category: "mobile",
-    title: "Missing viewport meta tag",
-    description: "No viewport meta tag found.",
-    impact: "Page will not render properly on mobile devices.",
-    howToFix: 'Add <meta name="viewport" content="width=device-width, initial-scale=1">'
-  },
-  VIEWPORT_NOT_RESPONSIVE: {
-    code: "VIEWPORT_NOT_RESPONSIVE",
-    severity: "warning",
-    category: "mobile",
-    title: "Non-responsive viewport",
-    description: "Viewport uses fixed width instead of device-width.",
-    impact: "Page may not adapt to different screen sizes.",
-    howToFix: "Use width=device-width in viewport meta tag."
-  },
-  TAP_TARGETS_TOO_SMALL: {
-    code: "TAP_TARGETS_TOO_SMALL",
-    severity: "warning",
-    category: "mobile",
-    title: "Tap targets too small",
-    description: "Clickable elements are smaller than 48x48 pixels.",
-    impact: "Difficult for mobile users to tap links/buttons.",
-    howToFix: "Increase the size of tap targets to at least 48x48 pixels."
-  },
-  // ==================== INTERNATIONAL ====================
-  HREFLANG_MISSING: {
-    code: "HREFLANG_MISSING",
-    severity: "notice",
-    category: "international",
-    title: "Missing hreflang tags",
-    description: "Multi-language site without hreflang annotations.",
-    impact: "Search engines may show wrong language version to users.",
-    howToFix: "Add hreflang tags to specify language/region versions."
-  },
-  HREFLANG_INVALID: {
-    code: "HREFLANG_INVALID",
-    severity: "warning",
-    category: "international",
-    title: "Invalid hreflang value",
-    description: "Hreflang contains invalid language or region code.",
-    impact: "Search engines will ignore the hreflang directive.",
-    howToFix: "Use valid ISO 639-1 language and ISO 3166-1 Alpha-2 region codes."
-  },
-  HREFLANG_NO_RETURN: {
-    code: "HREFLANG_NO_RETURN",
-    severity: "warning",
-    category: "international",
-    title: "Missing hreflang return link",
-    description: "Hreflang page does not link back to this page.",
-    impact: "Hreflang signals may be ignored by search engines.",
-    howToFix: "Ensure all hreflang pages have reciprocal links."
-  },
-  HREFLANG_SELF_MISSING: {
-    code: "HREFLANG_SELF_MISSING",
-    severity: "notice",
-    category: "international",
-    title: "Missing self-referencing hreflang",
-    description: "Page does not include hreflang pointing to itself.",
-    impact: "Best practice to include self-referencing hreflang.",
-    howToFix: "Add hreflang for the current page language/region."
-  },
-  HREFLANG_X_DEFAULT_MISSING: {
-    code: "HREFLANG_X_DEFAULT_MISSING",
-    severity: "notice",
-    category: "international",
-    title: "Missing x-default hreflang",
-    description: "Multi-language page missing x-default fallback.",
-    impact: "Users with unsupported language may not see appropriate version.",
-    howToFix: 'Add hreflang="x-default" pointing to your default language page.'
-  },
-  HREFLANG_TO_NON_200: {
-    code: "HREFLANG_TO_NON_200",
-    severity: "error",
-    category: "international",
-    title: "Hreflang points to non-200 page",
-    description: "Hreflang URL returns error or redirect.",
-    impact: "Search engines cannot serve the alternate language version.",
-    howToFix: "Update hreflang to point to valid, accessible URLs."
-  },
-  // ==================== SOFT 404 ====================
-  SOFT_404: {
-    code: "SOFT_404",
-    severity: "error",
-    category: "content",
-    title: "Soft 404 detected",
-    description: "Page returns 200 but appears to be an error page.",
-    impact: "Wastes crawl budget and may index low-value error pages.",
-    howToFix: "Return proper 404 status for error pages or add meaningful content."
-  },
-  // ==================== OPEN GRAPH / SOCIAL ====================
-  OG_TITLE_MISSING: {
-    code: "OG_TITLE_MISSING",
-    severity: "warning",
-    category: "on-page",
-    title: "Missing Open Graph title",
-    description: "No og:title meta tag found.",
-    impact: "Social shares may display incorrect or missing title.",
-    howToFix: 'Add <meta property="og:title" content="Your Title">'
-  },
-  OG_DESCRIPTION_MISSING: {
-    code: "OG_DESCRIPTION_MISSING",
-    severity: "warning",
-    category: "on-page",
-    title: "Missing Open Graph description",
-    description: "No og:description meta tag found.",
-    impact: "Social shares may display incorrect or missing description.",
-    howToFix: 'Add <meta property="og:description" content="Your description">'
-  },
-  OG_IMAGE_MISSING: {
-    code: "OG_IMAGE_MISSING",
-    severity: "warning",
-    category: "on-page",
-    title: "Missing Open Graph image",
-    description: "No og:image meta tag found.",
-    impact: "Social shares will not display a preview image.",
-    howToFix: 'Add <meta property="og:image" content="https://yoursite.com/image.jpg">'
-  },
-  OG_IMAGE_TOO_SMALL: {
-    code: "OG_IMAGE_TOO_SMALL",
-    severity: "notice",
-    category: "on-page",
-    title: "Open Graph image too small",
-    description: "OG image should be at least 1200x630 pixels.",
-    impact: "Image may appear low quality on social platforms.",
-    howToFix: "Use an image at least 1200x630 pixels for optimal display."
-  },
-  OG_URL_MISSING: {
-    code: "OG_URL_MISSING",
-    severity: "notice",
-    category: "on-page",
-    title: "Missing Open Graph URL",
-    description: "No og:url meta tag found.",
-    impact: "Social platforms may use inconsistent URL for shares.",
-    howToFix: 'Add <meta property="og:url" content="https://yoursite.com/page">'
-  },
-  OG_TYPE_MISSING: {
-    code: "OG_TYPE_MISSING",
-    severity: "notice",
-    category: "on-page",
-    title: "Missing Open Graph type",
-    description: "No og:type meta tag found.",
-    impact: 'Social platforms default to "website" type.',
-    howToFix: 'Add <meta property="og:type" content="website"> (or article, product, etc.)'
-  },
-  TWITTER_CARD_MISSING: {
-    code: "TWITTER_CARD_MISSING",
-    severity: "notice",
-    category: "on-page",
-    title: "Missing Twitter Card tags",
-    description: "No twitter:card meta tag found.",
-    impact: "Twitter shares may not display optimally.",
-    howToFix: 'Add <meta name="twitter:card" content="summary_large_image">'
-  },
-  TWITTER_IMAGE_MISSING: {
-    code: "TWITTER_IMAGE_MISSING",
-    severity: "notice",
-    category: "on-page",
-    title: "Missing Twitter Card image",
-    description: "No twitter:image meta tag found.",
-    impact: "Twitter shares will not display a preview image.",
-    howToFix: 'Add <meta name="twitter:image" content="https://yoursite.com/image.jpg">'
-  },
-  // ==================== CANONICAL ADVANCED ====================
-  CANONICAL_CHAIN: {
-    code: "CANONICAL_CHAIN",
-    severity: "warning",
-    category: "indexability",
-    title: "Canonical chain detected",
-    description: "Canonical URL points to a page with a different canonical.",
-    impact: "Creates confusion for search engines about the preferred URL.",
-    howToFix: "Update canonical to point directly to the final preferred URL."
-  },
-  CANONICAL_CROSS_DOMAIN: {
-    code: "CANONICAL_CROSS_DOMAIN",
-    severity: "warning",
-    category: "indexability",
-    title: "Cross-domain canonical",
-    description: "Canonical points to a different domain.",
-    impact: "Transfers ranking signals to another domain. Ensure this is intentional.",
-    howToFix: "Verify cross-domain canonical is intentional or update to same domain."
-  },
-  CANONICAL_MISMATCH_SITEMAP: {
-    code: "CANONICAL_MISMATCH_SITEMAP",
-    severity: "warning",
-    category: "indexability",
-    title: "Canonical URL not in sitemap",
-    description: "The canonical URL differs from the sitemap URL.",
-    impact: "Conflicting signals about which URL should be indexed.",
-    howToFix: "Ensure sitemap contains only canonical URLs."
-  },
-  // ==================== ANCHOR TEXT ====================
-  ANCHOR_TEXT_GENERIC: {
-    code: "ANCHOR_TEXT_GENERIC",
-    severity: "notice",
-    category: "links",
-    title: "Generic anchor text detected",
-    description: 'Many internal links use generic text like "click here" or "read more".',
-    impact: "Misses opportunity to provide context to search engines.",
-    howToFix: "Use descriptive anchor text that indicates the target page content."
-  },
-  ANCHOR_TEXT_OVER_OPTIMIZED: {
-    code: "ANCHOR_TEXT_OVER_OPTIMIZED",
-    severity: "warning",
-    category: "links",
-    title: "Over-optimized anchor text",
-    description: "Excessive exact-match keyword anchor text detected.",
-    impact: "May trigger spam filters and algorithmic penalties.",
-    howToFix: "Diversify anchor text with natural variations."
-  },
-  ANCHOR_TEXT_EMPTY: {
-    code: "ANCHOR_TEXT_EMPTY",
-    severity: "warning",
-    category: "links",
-    title: "Empty anchor text",
-    description: "Link has no text content (empty anchor).",
-    impact: "Provides no context for users or search engines.",
-    howToFix: "Add descriptive text to the link or use aria-label for icon links."
-  },
-  // ==================== PAGINATION ====================
-  PAGINATION_NO_LINKS: {
-    code: "PAGINATION_NO_LINKS",
-    severity: "warning",
-    category: "crawlability",
-    title: "Pagination without HTML links",
-    description: "Paginated content uses JavaScript without HTML fallback links.",
-    impact: "Search engines cannot discover paginated content.",
-    howToFix: "Add <a href> links for pagination alongside JavaScript."
-  },
-  PAGINATION_CANONICAL_ISSUE: {
-    code: "PAGINATION_CANONICAL_ISSUE",
-    severity: "error",
-    category: "indexability",
-    title: "Pagination canonical points to page 1",
-    description: "Paginated pages have canonical pointing to page 1.",
-    impact: "Paginated content may not be indexed properly.",
-    howToFix: "Each paginated page should self-reference or use View All canonical."
-  },
-  INFINITE_SCROLL_NO_FALLBACK: {
-    code: "INFINITE_SCROLL_NO_FALLBACK",
-    severity: "warning",
-    category: "crawlability",
-    title: "Infinite scroll without fallback",
-    description: "Infinite scroll detected without pagination links.",
-    impact: "Search engines cannot access content loaded via infinite scroll.",
-    howToFix: "Implement replaceState/pushState and provide pagination links."
-  },
-  // ==================== DUPLICATE/CANNIBALIZATION ====================
-  NEAR_DUPLICATE: {
-    code: "NEAR_DUPLICATE",
-    severity: "warning",
-    category: "content",
-    title: "Near-duplicate content",
-    description: "Page has 90%+ content similarity with another page.",
-    impact: "May cause keyword cannibalization and dilute ranking signals.",
-    howToFix: "Consolidate pages, differentiate content, or use canonical tags."
-  },
-  KEYWORD_CANNIBALIZATION: {
-    code: "KEYWORD_CANNIBALIZATION",
-    severity: "warning",
-    category: "content",
-    title: "Potential keyword cannibalization",
-    description: "Multiple pages target the same primary keyword.",
-    impact: "Pages compete against each other in search results.",
-    howToFix: "Consolidate pages or differentiate keyword targeting."
-  },
-  // ==================== LINK ANALYSIS ADVANCED ====================
-  LINK_DEPTH_TOO_DEEP: {
-    code: "LINK_DEPTH_TOO_DEEP",
-    severity: "warning",
-    category: "links",
-    title: "Page too deep in site structure",
-    description: "Page requires more than 3 clicks from homepage.",
-    impact: "Deep pages receive less link equity and may be crawled less frequently.",
-    howToFix: "Improve internal linking to reduce click depth."
-  },
-  INTERNAL_REDIRECT: {
-    code: "INTERNAL_REDIRECT",
-    severity: "notice",
-    category: "links",
-    title: "Internal link to redirect",
-    description: "Internal link points to a URL that redirects.",
-    impact: "Wastes crawl budget and dilutes link equity.",
-    howToFix: "Update internal links to point directly to final URLs."
-  },
-  // ==================== JAVASCRIPT SEO ====================
-  JS_RENDERED_CONTENT: {
-    code: "JS_RENDERED_CONTENT",
-    severity: "notice",
-    category: "content",
-    title: "JavaScript-rendered content detected",
-    description: "Significant content only visible after JavaScript execution.",
-    impact: "Search engines may not see all content or delay indexing.",
-    howToFix: "Consider server-side rendering or prerendering for critical content."
-  },
-  JS_LINKS_ONLY: {
-    code: "JS_LINKS_ONLY",
-    severity: "warning",
-    category: "links",
-    title: "Links only in JavaScript",
-    description: "Internal links exist only in rendered DOM, not in source HTML.",
-    impact: "Search engines may not discover these links.",
-    howToFix: "Ensure important links are in static HTML or use server-side rendering."
-  },
-  // ==================== FAVICON & MISC ====================
-  FAVICON_MISSING: {
-    code: "FAVICON_MISSING",
-    severity: "notice",
-    category: "on-page",
-    title: "Missing favicon",
-    description: 'No favicon.ico or link rel="icon" found.',
-    impact: "Browser tabs show generic icon; poor brand presence.",
-    howToFix: 'Add a favicon.ico or link rel="icon" to your pages.'
-  },
-  LANG_ATTR_MISSING: {
-    code: "LANG_ATTR_MISSING",
-    severity: "notice",
-    category: "on-page",
-    title: "Missing lang attribute",
-    description: "HTML tag lacks lang attribute.",
-    impact: "Accessibility issue; browsers/screen readers may use wrong language.",
-    howToFix: 'Add lang attribute to HTML tag (e.g., <html lang="en">).'
-  },
-  // ==================== AI/LLM READINESS ====================
-  LLMS_TXT_MISSING: {
-    code: "LLMS_TXT_MISSING",
-    severity: "notice",
-    category: "ai-readiness",
-    title: "No llms.txt",
-    description: "No /llms.txt. It is a convention for coding agents and documentation sites (Lighthouse 13.3 audits it; Anthropic, OpenAI, Stripe, Vercel and Supabase publish one for their docs). No search engine or answer engine reads it: Google says it neither helps nor harms, and in a 137,000-domain study 97 percent of the files received no request in a month.",
-    impact: "None on search or AI answers. A documentation site gains a curated index for the agents that look for one.",
-    howToFix: "For a documentation site, publish /llms.txt: an H1 with the project name, a one-line blockquote description, then markdown links with a short description each (the Lighthouse criteria). For a marketing site, ignore this notice."
-  },
-  LLMS_TXT_INVALID: {
-    code: "LLMS_TXT_INVALID",
-    severity: "notice",
-    category: "ai-readiness",
-    title: "llms.txt does not follow the convention",
-    description: "The file exists but does not follow the llms.txt convention (an H1, a blockquote description, markdown links).",
-    impact: "The agents that read llms.txt (coding agents, Lighthouse\u2019s agentic audit) get less than intended; search and answer engines are unaffected either way.",
-    howToFix: 'Start the file with "# Project name", follow with "> one-line description", then sections of "- [Title](url): description" links. See https://llmstxt.org/.'
-  },
-  AI_BOT_BLOCKED_ALL: {
-    code: "AI_BOT_BLOCKED_ALL",
-    severity: "warning",
-    category: "ai-readiness",
-    title: "robots.txt disallows every AI crawler, the search ones included",
-    description: "Every AI crawler is disallowed: the search crawlers (OAI-SearchBot, Claude-SearchBot, PerplexityBot), the user-triggered fetchers (ChatGPT-User, Claude-User, Perplexity-User) and the training crawlers (GPTBot, ClaudeBot, CCBot, Google-Extended).",
-    impact: "The site is out of ChatGPT search, Claude search and Perplexity answers, and assistants cannot read a page a user pastes. Disallowing the training crawlers alone would have cost none of that.",
-    howToFix: `Keep the training crawlers disallowed if that is the policy, and allow the rest explicitly:
-
-User-agent: OAI-SearchBot
-User-agent: Claude-SearchBot
-User-agent: PerplexityBot
-User-agent: ChatGPT-User
-User-agent: Claude-User
-User-agent: Perplexity-User
-Allow: /`
-  },
-  AI_SEARCH_BOTS_DISALLOWED: {
-    code: "AI_SEARCH_BOTS_DISALLOWED",
-    severity: "warning",
-    category: "ai-readiness",
-    title: "robots.txt opts the site out of AI search answers",
-    description: 'These are the crawlers that build the index each assistant answers from. OpenAI: "Sites that are opted out of OAI-SearchBot will not be shown in ChatGPT search answers"; Anthropic documents the same for Claude-SearchBot; PerplexityBot is how Perplexity reads the web.',
-    impact: "The site is absent from those answers. This is independent of training: GPTBot and ClaudeBot can stay disallowed without this cost.",
-    howToFix: `Allow the search crawlers explicitly (an Allow in their own group wins over a wildcard Disallow):
-
-User-agent: OAI-SearchBot
-User-agent: Claude-SearchBot
-User-agent: PerplexityBot
-Allow: /`
-  },
-  AI_USER_FETCH_DISALLOWED: {
-    code: "AI_USER_FETCH_DISALLOWED",
-    severity: "warning",
-    category: "ai-readiness",
-    title: "robots.txt disallows the agents that fetch a page when a user asks",
-    description: "These agents retrieve one page because a user pasted its link or asked about it; they are not crawlers and visit nothing on their own.",
-    impact: "A user who asks ChatGPT, Claude or Perplexity about a page on this site gets an error instead of its content.",
-    howToFix: `Allow them explicitly:
-
-User-agent: ChatGPT-User
-User-agent: Claude-User
-User-agent: Perplexity-User
-Allow: /`
-  },
-  AI_TRAINING_BOTS_DISALLOWED: {
-    code: "AI_TRAINING_BOTS_DISALLOWED",
-    severity: "notice",
-    category: "ai-readiness",
-    title: "robots.txt disallows AI training crawlers",
-    description: "These crawlers collect model-training data only. OpenAI and Anthropic both document the training crawler (GPTBot, ClaudeBot) and the search crawler (OAI-SearchBot, Claude-SearchBot) as separate bots with separate consequences.",
-    impact: "None on search or AI answers. Reported so the choice is visible, not to change it.",
-    howToFix: "Nothing, if that is the policy. To allow training on the content, remove the Disallow for the crawler\u2019s group."
-  },
-  CLOUDFLARE_AI_CRAWLER_GATE_AMBIGUOUS: {
-    code: "CLOUDFLARE_AI_CRAWLER_GATE_AMBIGUOUS",
-    severity: "warning",
-    category: "ai-readiness",
-    title: "No explicit AI crawler rules on a Cloudflare-fronted site",
-    description: 'This site appears to be served through Cloudflare but robots.txt has no explicit Allow/Disallow rules for AI crawlers. Cloudflare blocks "mixed-use" AI crawlers by default on ad-hosting zones starting September 15, 2026, and is rolling out Pay Per Crawl / Pay Per Use gating beyond that.',
-    impact: "Without an explicit rule, whether AI crawlers (and future citation opportunities in ChatGPT, Claude, Perplexity, etc.) can reach this site now depends on Cloudflare account-level bot-management defaults, not on this codebase \u2014 a silent, invisible-to-git failure mode.",
-    howToFix: `Two ways to make your stance explicit, either works: (1) add a Content-Signal line to robots.txt - e.g. "Content-Signal: search=yes,ai-train=no,use=reference" - the format Cloudflare's AI Crawl Control update actually reads, or (2) add explicit User-agent rules for the search crawlers (OAI-SearchBot, Claude-SearchBot, PerplexityBot) and, separately, the training crawlers (GPTBot, ClaudeBot, CCBot, Google-Extended). Either way, confirm the matching allow/block posture in the Cloudflare dashboard under Bot Management \u2192 AI Crawl Control. If you'd rather charge than block, Cloudflare's Pay Per Crawl (AI Crawl Control \u2192 Payments tab) lets you set a per-crawl price instead of a flat allow/deny \u2014 worth a look if you get meaningful AI-crawler traffic.`
-  },
-  NO_AGENT_EXPERIENCE_SURFACE: {
-    code: "NO_AGENT_EXPERIENCE_SURFACE",
-    severity: "notice",
-    category: "ai-readiness",
-    title: "No agent-facing discovery surface found",
-    description: "None of the emerging AI-agent discovery conventions were found: llms-full.txt, SKILL.md, a discoverable MCP server, or an OpenAPI spec. This is a genuinely new, low-adoption category as of 2026 \u2014 most sites have none of these yet \u2014 so this is an opportunity, not a compliance failure.",
-    impact: "AI agents (not just chatbots answering questions, but agents that browse and act on a user's behalf) increasingly prefer sites that expose machine-readable capabilities over ones that require scraping and guessing at HTML structure. Being an early, discoverable site in this space is a low-competition differentiator right now.",
-    howToFix: "Start with whichever fits your site: llms-full.txt (a single Markdown dump of your key content \u2014 measured as fetched roughly 2x more than plain llms.txt), a SKILL.md capability manifest, or an OpenAPI spec at /openapi.json if you already have an API. A discoverable MCP server is the highest-effort, highest-payoff option if your product has one to expose."
-  },
-  HIGH_JS_RENDERING_RATIO: {
-    code: "HIGH_JS_RENDERING_RATIO",
-    severity: "warning",
-    category: "ai-readiness",
-    title: "High JavaScript rendering required",
-    description: "More than 50% of page content requires JavaScript to render.",
-    impact: "AI crawlers may not see all content; they often use static HTML only.",
-    howToFix: "Implement server-side rendering or prerendering for critical content."
-  },
-  // ==================== PIXEL-BASED META CHECKS ====================
-  TITLE_TRUNCATED_SERP: {
-    code: "TITLE_TRUNCATED_SERP",
-    severity: "warning",
-    category: "on-page",
-    title: "Title will be truncated in SERP",
-    description: "Title exceeds 580 pixels and will be cut off in Google search results.",
-    impact: "Important information at the end of your title will not be visible.",
-    howToFix: "Shorten title to fit within 580 pixel width (approximately 50-60 characters)."
-  },
-  META_DESC_TRUNCATED_SERP: {
-    code: "META_DESC_TRUNCATED_SERP",
-    severity: "notice",
-    category: "on-page",
-    title: "Meta description will be truncated in SERP",
-    description: "Meta description exceeds 920 pixels on desktop.",
-    impact: "Your description may be cut off in search results.",
-    howToFix: "Shorten description to fit within 920 pixels (approximately 150-160 characters)."
-  },
-  // ==================== SOCIAL META TAGS (Enhanced) ====================
-  TWITTER_TITLE_MISSING: {
-    code: "TWITTER_TITLE_MISSING",
-    severity: "notice",
-    category: "social",
-    title: "Missing Twitter Card title",
-    description: "No twitter:title meta tag found.",
-    impact: "Twitter/X shares will use og:title or page title as fallback.",
-    howToFix: 'Add <meta name="twitter:title" content="Your Title">'
-  },
-  TWITTER_DESCRIPTION_MISSING: {
-    code: "TWITTER_DESCRIPTION_MISSING",
-    severity: "notice",
-    category: "social",
-    title: "Missing Twitter Card description",
-    description: "No twitter:description meta tag found.",
-    impact: "Twitter/X shares will use og:description or meta description as fallback.",
-    howToFix: 'Add <meta name="twitter:description" content="Your description">'
-  },
-  OG_IMAGE_WRONG_DIMENSIONS: {
-    code: "OG_IMAGE_WRONG_DIMENSIONS",
-    severity: "notice",
-    category: "social",
-    title: "Open Graph image wrong aspect ratio",
-    description: "OG image is not the recommended 1.91:1 aspect ratio (1200x630).",
-    impact: "Image may be cropped awkwardly on social platforms.",
-    howToFix: "Use an image with 1200x630 pixels (1.91:1 aspect ratio)."
-  },
-  OG_IMAGE_TOO_LARGE: {
-    code: "OG_IMAGE_TOO_LARGE",
-    severity: "warning",
-    category: "social",
-    title: "Open Graph image file too large",
-    description: "OG image exceeds 5MB file size limit.",
-    impact: "Social platforms may not display the image.",
-    howToFix: "Compress the image to under 5MB while maintaining quality."
-  },
-  SOCIAL_PROFILES_NOT_LINKED: {
-    code: "SOCIAL_PROFILES_NOT_LINKED",
-    severity: "notice",
-    category: "social",
-    title: "No social profile links found",
-    description: "Page has no links to social media profiles.",
-    impact: "Missed opportunity for social proof and brand presence.",
-    howToFix: "Add links to your social media profiles (Facebook, Twitter, LinkedIn, etc.)."
-  },
-  // ==================== LOCAL SEO ====================
-  LOCAL_BUSINESS_SCHEMA_MISSING: {
-    code: "LOCAL_BUSINESS_SCHEMA_MISSING",
-    severity: "notice",
-    category: "local-seo",
-    title: "Missing LocalBusiness schema",
-    description: "No LocalBusiness structured data found.",
-    impact: "Local business information won't appear in Google's local knowledge panel.",
-    howToFix: "Add LocalBusiness schema with name, address, phone, and hours."
-  },
-  ORGANIZATION_SCHEMA_MISSING: {
-    code: "ORGANIZATION_SCHEMA_MISSING",
-    severity: "notice",
-    category: "local-seo",
-    title: "Missing Organization schema",
-    description: "No Organization or Person structured data found.",
-    impact: "Search engines may not understand your brand identity.",
-    howToFix: "Add Organization schema with logo, contact info, and social profiles."
-  },
-  NAP_INCONSISTENT: {
-    code: "NAP_INCONSISTENT",
-    severity: "warning",
-    category: "local-seo",
-    title: "Inconsistent NAP information",
-    description: "Name, Address, Phone detected in multiple formats on page.",
-    impact: "Inconsistent business info can hurt local search rankings.",
-    howToFix: "Use consistent NAP format across all pages and match your Google Business Profile."
-  },
-  ADDRESS_NOT_DETECTED: {
-    code: "ADDRESS_NOT_DETECTED",
-    severity: "notice",
-    category: "local-seo",
-    title: "No business address detected",
-    description: "Could not find a physical address on this page.",
-    impact: "Local businesses should display their address for local SEO.",
-    howToFix: "Add your business address in a visible location and in LocalBusiness schema."
-  },
-  PHONE_NOT_DETECTED: {
-    code: "PHONE_NOT_DETECTED",
-    severity: "notice",
-    category: "local-seo",
-    title: "No phone number detected",
-    description: "Could not find a phone number on this page.",
-    impact: "Contact information helps with local SEO and user trust.",
-    howToFix: "Add your phone number in visible location and in LocalBusiness schema."
-  },
-  // ==================== SECURITY HEADERS ====================
-  CSP_MISSING: {
-    code: "CSP_MISSING",
-    severity: "notice",
-    category: "security",
-    title: "Missing Content-Security-Policy header",
-    description: "No Content-Security-Policy (CSP) header found.",
-    impact: "Site is more vulnerable to XSS and code injection attacks.",
-    howToFix: "Add a Content-Security-Policy header to control which resources can be loaded."
-  },
-  X_FRAME_OPTIONS_MISSING: {
-    code: "X_FRAME_OPTIONS_MISSING",
-    severity: "notice",
-    category: "security",
-    title: "Missing X-Frame-Options header",
-    description: "No X-Frame-Options header found.",
-    impact: "Site may be vulnerable to clickjacking attacks.",
-    howToFix: "Add X-Frame-Options: DENY or SAMEORIGIN header."
-  },
-  X_CONTENT_TYPE_OPTIONS_MISSING: {
-    code: "X_CONTENT_TYPE_OPTIONS_MISSING",
-    severity: "notice",
-    category: "security",
-    title: "Missing X-Content-Type-Options header",
-    description: "No X-Content-Type-Options header found.",
-    impact: "Browser may MIME-sniff content types, potentially executing malicious files.",
-    howToFix: "Add X-Content-Type-Options: nosniff header."
-  },
-  REFERRER_POLICY_MISSING: {
-    code: "REFERRER_POLICY_MISSING",
-    severity: "notice",
-    category: "security",
-    title: "Missing Referrer-Policy header",
-    description: "No Referrer-Policy header found.",
-    impact: "Browser may leak referrer information to third-party sites.",
-    howToFix: "Add Referrer-Policy: strict-origin-when-cross-origin header."
-  },
-  PERMISSIONS_POLICY_MISSING: {
-    code: "PERMISSIONS_POLICY_MISSING",
-    severity: "notice",
-    category: "security",
-    title: "Missing Permissions-Policy header",
-    description: "No Permissions-Policy (formerly Feature-Policy) header found.",
-    impact: "Cannot control which browser features your site can use.",
-    howToFix: "Add Permissions-Policy header to control camera, microphone, geolocation, etc."
-  },
-  // ==================== CONTENT FRESHNESS ====================
-  CONTENT_STALE: {
-    code: "CONTENT_STALE",
-    severity: "notice",
-    category: "content",
-    title: "Content appears stale",
-    description: "Last-Modified header shows content over 1 year old.",
-    impact: "Search engines may prioritize fresher content in results.",
-    howToFix: "Update content regularly and ensure Last-Modified header is accurate."
-  },
-  NO_LAST_MODIFIED: {
-    code: "NO_LAST_MODIFIED",
-    severity: "notice",
-    category: "content",
-    title: "No Last-Modified header",
-    description: "Server does not send Last-Modified header.",
-    impact: "Browsers and CDNs cannot efficiently cache content.",
-    howToFix: "Configure your server to send Last-Modified headers."
-  },
-  OG_UPDATED_TIME_MISSING: {
-    code: "OG_UPDATED_TIME_MISSING",
-    severity: "notice",
-    category: "content",
-    title: "Missing article:modified_time",
-    description: "No article:modified_time Open Graph tag found.",
-    impact: "Social platforms may not show content update dates.",
-    howToFix: 'Add <meta property="article:modified_time" content="2024-01-01T12:00:00Z">'
-  },
-  // ==================== PERFORMANCE (Enhanced) ====================
-  RENDER_BLOCKING_RESOURCES: {
-    code: "RENDER_BLOCKING_RESOURCES",
-    severity: "warning",
-    category: "performance",
-    title: "Render-blocking resources detected",
-    description: "CSS or JavaScript files block initial page render.",
-    impact: "Delays First Contentful Paint and user perception of speed.",
-    howToFix: "Inline critical CSS, defer non-critical JS, or use async/defer attributes."
-  },
-  DOM_SIZE_EXCESSIVE: {
-    code: "DOM_SIZE_EXCESSIVE",
-    severity: "warning",
-    category: "performance",
-    title: "Excessive DOM size",
-    description: "Page has more than 1500 DOM nodes.",
-    impact: "Large DOM increases memory usage and slows style calculations.",
-    howToFix: "Simplify page structure, lazy-load content, or paginate long lists."
-  },
-  DOM_DEPTH_EXCESSIVE: {
-    code: "DOM_DEPTH_EXCESSIVE",
-    severity: "notice",
-    category: "performance",
-    title: "Excessive DOM depth",
-    description: "DOM tree is more than 32 levels deep.",
-    impact: "Deep nesting slows CSS selector matching and layout calculations.",
-    howToFix: "Flatten your HTML structure where possible."
-  },
-  IMAGE_NOT_WEBP_AVIF: {
-    code: "IMAGE_NOT_WEBP_AVIF",
-    severity: "notice",
-    category: "images",
-    title: "Images not using modern formats",
-    description: "Images use JPEG/PNG instead of WebP/AVIF.",
-    impact: "Modern formats provide 25-50% smaller file sizes.",
-    howToFix: "Convert images to WebP or AVIF format with fallbacks."
-  },
-  NO_CDN_DETECTED: {
-    code: "NO_CDN_DETECTED",
-    severity: "notice",
-    category: "performance",
-    title: "No CDN detected",
-    description: "Static resources are not served from a CDN.",
-    impact: "Users far from your server experience slower load times.",
-    howToFix: "Use a CDN like Cloudflare, Fastly, or AWS CloudFront."
-  },
-  // ==================== TECHNOLOGY DETECTION ====================
-  WORDPRESS_DETECTED: {
-    code: "WORDPRESS_DETECTED",
-    severity: "notice",
-    category: "on-page",
-    title: "WordPress detected",
-    description: "Site is built with WordPress CMS.",
-    impact: "Informational - WordPress powers 40% of the web.",
-    howToFix: "Ensure WordPress core, themes, and plugins are up to date."
-  },
-  OUTDATED_JQUERY: {
-    code: "OUTDATED_JQUERY",
-    severity: "warning",
-    category: "security",
-    title: "Outdated jQuery version detected",
-    description: "Page uses a jQuery version with known vulnerabilities.",
-    impact: "Site may be vulnerable to security exploits.",
-    howToFix: "Update jQuery to the latest version (3.x or higher)."
-  },
-  OUTDATED_FRAMEWORK: {
-    code: "OUTDATED_FRAMEWORK",
-    severity: "warning",
-    category: "security",
-    title: "Outdated JavaScript framework detected",
-    description: "Page uses an outdated version of a JavaScript framework.",
-    impact: "May have security vulnerabilities or performance issues.",
-    howToFix: "Update to the latest stable version of the framework."
-  },
-  // ==================== KEYWORD DENSITY ====================
-  KEYWORD_STUFFING: {
-    code: "KEYWORD_STUFFING",
-    severity: "warning",
-    category: "content",
-    title: "Potential keyword stuffing detected",
-    description: "A keyword appears more than 3% of total word count.",
-    impact: "May trigger search engine spam filters.",
-    howToFix: "Write naturally and use keyword variations instead of repetition."
-  },
-  NO_KEYWORDS_IN_TITLE: {
-    code: "NO_KEYWORDS_IN_TITLE",
-    severity: "warning",
-    category: "on-page",
-    title: "Top keywords not in title",
-    description: "Most common page keywords are not present in the title tag.",
-    impact: "Title may not accurately reflect page content for search engines.",
-    howToFix: "Include your primary keyword in the title tag."
-  },
-  NO_KEYWORDS_IN_H1: {
-    code: "NO_KEYWORDS_IN_H1",
-    severity: "notice",
-    category: "on-page",
-    title: "Top keywords not in H1",
-    description: "Most common page keywords are not present in the H1 heading.",
-    impact: "H1 may not signal page topic effectively.",
-    howToFix: "Include your primary keyword in the H1 heading."
-  },
-  // ==================== ADDITIONAL CHECKS ====================
-  AMP_MISSING: {
-    code: "AMP_MISSING",
-    severity: "notice",
-    category: "mobile",
-    title: "No AMP version detected",
-    description: "Page does not have an Accelerated Mobile Page version.",
-    impact: "May load slower on mobile and miss Top Stories carousel eligibility.",
-    howToFix: "Consider implementing AMP for content-heavy pages."
-  },
-  AMP_INVALID: {
-    code: "AMP_INVALID",
-    severity: "warning",
-    category: "mobile",
-    title: "Invalid AMP markup",
-    description: "AMP page contains validation errors.",
-    impact: "Invalid AMP pages may not be served from Google AMP cache.",
-    howToFix: "Validate and fix AMP errors using the AMP Validator."
-  },
-  ADS_TXT_MISSING: {
-    code: "ADS_TXT_MISSING",
-    severity: "notice",
-    category: "crawlability",
-    title: "Missing ads.txt file",
-    description: "No ads.txt file found for ad inventory authorization.",
-    impact: "If running ads, unauthorized sellers may claim your inventory.",
-    howToFix: "Create an ads.txt file listing authorized ad sellers."
-  },
-  ADS_TXT_INVALID: {
-    code: "ADS_TXT_INVALID",
-    severity: "warning",
-    category: "crawlability",
-    title: "Invalid ads.txt format",
-    description: "ads.txt file contains syntax errors.",
-    impact: "Ad platforms may not recognize your authorized sellers.",
-    howToFix: "Validate ads.txt format using IAB ads.txt validator."
-  },
-  DMARC_MISSING: {
-    code: "DMARC_MISSING",
-    severity: "notice",
-    category: "security",
-    title: "Missing DMARC record",
-    description: "No DMARC DNS record found for email authentication.",
-    impact: "Emails from your domain may be spoofed or marked as spam.",
-    howToFix: 'Add a DMARC record to your DNS: _dmarc.yourdomain.com TXT "v=DMARC1; p=none"'
-  },
-  SPF_MISSING: {
-    code: "SPF_MISSING",
-    severity: "notice",
-    category: "security",
-    title: "Missing SPF record",
-    description: "No SPF DNS record found for email authentication.",
-    impact: "Emails from your domain may be marked as spam.",
-    howToFix: "Add an SPF record to your DNS with authorized mail servers."
-  },
-  SAFE_BROWSING_FLAGGED: {
-    code: "SAFE_BROWSING_FLAGGED",
-    severity: "error",
-    category: "security",
-    title: "Site flagged by Google Safe Browsing",
-    description: "Google has flagged this site for malware or phishing.",
-    impact: "Browsers will show warnings and traffic will plummet.",
-    howToFix: "Remove malware/phishing content and request review in Search Console."
-  },
-  PLAINTEXT_EMAIL: {
-    code: "PLAINTEXT_EMAIL",
-    severity: "notice",
-    category: "security",
-    title: "Email addresses in plain text",
-    description: "Email addresses found in page HTML without obfuscation.",
-    impact: "Email addresses can be harvested by spam bots.",
-    howToFix: "Use contact forms or obfuscate emails (e.g., name[at]domain.com)."
-  },
-  DIRECTORY_LISTING_ENABLED: {
-    code: "DIRECTORY_LISTING_ENABLED",
-    severity: "warning",
-    category: "security",
-    title: "Directory listing enabled",
-    description: "Web server is configured to list directory contents.",
-    impact: "Exposes file structure and potentially sensitive files.",
-    howToFix: "Disable directory listing in your web server configuration."
-  },
-  FAVICON_NOT_ICO: {
-    code: "FAVICON_NOT_ICO",
-    severity: "notice",
-    category: "on-page",
-    title: "Favicon not in ICO format",
-    description: "Favicon is not in the traditional .ico format.",
-    impact: "Some older browsers may not display the favicon.",
-    howToFix: "Provide favicon.ico at site root in addition to PNG/SVG versions."
-  },
-  APPLE_TOUCH_ICON_MISSING: {
-    code: "APPLE_TOUCH_ICON_MISSING",
-    severity: "notice",
-    category: "mobile",
-    title: "Missing Apple Touch Icon",
-    description: "No apple-touch-icon link found.",
-    impact: "iOS users adding site to home screen will see a generic icon.",
-    howToFix: 'Add <link rel="apple-touch-icon" href="/apple-touch-icon.png">'
-  },
-  // ==================== ADVANCED SEO CHECKS ====================
-  // Featured Snippet Optimization
-  FAQ_SCHEMA_MISSING: {
-    code: "FAQ_SCHEMA_MISSING",
-    severity: "warning",
-    category: "structured-data",
-    title: "FAQ content without FAQPage schema",
-    description: "Question-format headings found but no FAQPage schema markup.",
-    impact: "Missing out on FAQ rich results and PAA box opportunities.",
-    howToFix: "Add FAQPage structured data for your Q&A content."
-  },
-  // Internal Link Graph
-  NO_CONTEXTUAL_INTERNAL_LINKS: {
-    code: "NO_CONTEXTUAL_INTERNAL_LINKS",
-    severity: "warning",
-    category: "links",
-    title: "No contextual internal links",
-    description: "All internal links are in navigation/footer. No editorial links in content.",
-    impact: "Editorial links in content pass more SEO value than navigational links.",
-    howToFix: "Add relevant internal links within your main content to related pages."
-  },
-  LOW_EDITORIAL_LINKS: {
-    code: "LOW_EDITORIAL_LINKS",
-    severity: "notice",
-    category: "links",
-    title: "Few editorial internal links",
-    description: "Only a few editorial (in-content) internal links found.",
-    impact: "Editorial links with surrounding context provide stronger topical signals.",
-    howToFix: "Add 2-5 relevant internal links within your body content."
-  },
-  FIRST_LINK_GENERIC_ANCHOR: {
-    code: "FIRST_LINK_GENERIC_ANCHOR",
-    severity: "notice",
-    category: "links",
-    title: "First link uses generic anchor text",
-    description: 'First link to a page uses generic anchor like "click here" or "read more".',
-    impact: "Google may prioritize first link anchor for topic signals.",
-    howToFix: "Use descriptive, keyword-relevant anchor text for internal links."
-  },
-  TOO_MANY_INTERNAL_LINKS: {
-    code: "TOO_MANY_INTERNAL_LINKS",
-    severity: "warning",
-    category: "links",
-    title: "Excessive internal links",
-    description: "Page has over 100 internal links, which may dilute PageRank distribution.",
-    impact: "Too many links reduce the value passed to each linked page.",
-    howToFix: "Reduce internal links to the most important and relevant pages."
-  },
-  NO_INTERNAL_LINKS: {
-    code: "NO_INTERNAL_LINKS",
-    severity: "error",
-    category: "links",
-    title: "No internal links found",
-    description: "Page has no internal links to other pages on the site.",
-    impact: "Creates a dead end for users and search engine crawlers.",
-    howToFix: "Add relevant internal links to related content."
-  },
-  // Resource Hints
-  MISSING_PRECONNECT: {
-    code: "MISSING_PRECONNECT",
-    severity: "warning",
-    category: "performance",
-    title: "Missing preconnect hints for third-party origins",
-    description: "Third-party origins used without preconnect hints.",
-    impact: "Connection setup to third-party origins adds latency to resource loading.",
-    howToFix: "Add preconnect hints for critical third-party origins."
-  },
-  GOOGLE_FONTS_NO_PRECONNECT: {
-    code: "GOOGLE_FONTS_NO_PRECONNECT",
-    severity: "warning",
-    category: "performance",
-    title: "Google Fonts without preconnect",
-    description: "Google Fonts are used but preconnect hints are missing.",
-    impact: "Adds significant latency to font loading, affecting LCP.",
-    howToFix: "Add preconnect hints for fonts.googleapis.com and fonts.gstatic.com."
-  },
-  HERO_IMAGE_NOT_PRELOADED: {
-    code: "HERO_IMAGE_NOT_PRELOADED",
-    severity: "notice",
-    category: "performance",
-    title: "Hero image not preloaded",
-    description: "Page has images but none are preloaded for faster LCP.",
-    impact: "Preloading LCP images can improve Largest Contentful Paint.",
-    howToFix: 'Add <link rel="preload" href="hero-image.jpg" as="image"> for your LCP image.'
-  },
-  NO_CRITICAL_RESOURCE_PRELOAD: {
-    code: "NO_CRITICAL_RESOURCE_PRELOAD",
-    severity: "notice",
-    category: "performance",
-    title: "No critical resources preloaded",
-    description: "Page has render-blocking resources but no preload hints.",
-    impact: "Preloading critical resources can improve initial render time.",
-    howToFix: "Consider preloading critical CSS, fonts, or hero images."
-  },
-  EXCESSIVE_PRELOADS: {
-    code: "EXCESSIVE_PRELOADS",
-    severity: "warning",
-    category: "performance",
-    title: "Too many preload hints",
-    description: "Page has more than 10 preload hints.",
-    impact: "Preloading too many resources competes for bandwidth and can delay critical resources.",
-    howToFix: "Limit preloads to truly critical resources (2-5 maximum)."
-  },
-  ES_MODULES_NO_MODULEPRELOAD: {
-    code: "ES_MODULES_NO_MODULEPRELOAD",
-    severity: "notice",
-    category: "performance",
-    title: "ES modules without modulepreload",
-    description: "Page uses ES modules but no modulepreload hints are present.",
-    impact: "Modulepreload can parallelize module loading for faster execution.",
-    howToFix: 'Add <link rel="modulepreload" href="critical-module.js"> for critical modules.'
-  },
-  // E-E-A-T Signals
-  YMYL_NO_AUTHOR: {
-    code: "YMYL_NO_AUTHOR",
-    severity: "warning",
-    category: "content",
-    title: "YMYL content without author information",
-    description: "This appears to be YMYL (Your Money Your Life) content but has no visible author.",
-    impact: "Google prioritizes E-E-A-T signals heavily for YMYL topics.",
-    howToFix: "Add author byline with credentials, bio, and author schema."
-  },
-  YMYL_NO_EXPERTISE: {
-    code: "YMYL_NO_EXPERTISE",
-    severity: "warning",
-    category: "content",
-    title: "YMYL content without expertise signals",
-    description: "YMYL content lacks visible expertise indicators (credentials, qualifications).",
-    impact: "Expertise is crucial for YMYL content ranking.",
-    howToFix: 'Include author credentials, "reviewed by" statements, or cite expert sources.'
-  },
-  YMYL_NO_CITATIONS: {
-    code: "YMYL_NO_CITATIONS",
-    severity: "warning",
-    category: "content",
-    title: "YMYL content without authoritative citations",
-    description: "YMYL content has no links to authoritative sources (.gov, .edu, etc.).",
-    impact: "Citing authoritative sources builds trust for sensitive topics.",
-    howToFix: "Add citations to government, academic, or recognized industry sources."
-  },
-  NO_ORGANIZATION_SCHEMA: {
-    code: "NO_ORGANIZATION_SCHEMA",
-    severity: "notice",
-    category: "structured-data",
-    title: "Missing Organization schema",
-    description: "No Organization structured data found.",
-    impact: "Missed opportunity to establish organizational identity for E-E-A-T.",
-    howToFix: "Add Organization schema with name, logo, contact, and social profiles."
-  },
-  AUTHOR_NO_SCHEMA: {
-    code: "AUTHOR_NO_SCHEMA",
-    severity: "notice",
-    category: "structured-data",
-    title: "Author without Person schema",
-    description: "Author name is present but no Person structured data.",
-    impact: "Person schema helps Google understand author entity relationships.",
-    howToFix: "Add Person schema with sameAs links to author profiles."
-  },
-  NO_MODIFIED_DATE: {
-    code: "NO_MODIFIED_DATE",
-    severity: "notice",
-    category: "content",
-    title: "No content modification date",
-    description: "Content has published date but no last-modified date.",
-    impact: "Modified dates signal content freshness to search engines.",
-    howToFix: "Add article:modified_time meta tag or dateModified in schema."
-  },
-  // IndexNow
-  INDEXNOW_NOT_IMPLEMENTED: {
-    code: "INDEXNOW_NOT_IMPLEMENTED",
-    severity: "notice",
-    category: "crawlability",
-    title: "IndexNow not implemented",
-    description: "Site does not appear to have IndexNow instant indexing set up.",
-    impact: "Content changes reach Bing, Yandex and the engines that read Bing\u2019s index later. Bing tells publishers to pair an accurate sitemap lastmod with IndexNow so AI systems reference the current version of a page.",
-    howToFix: "Create a key at indexnow.org and implement the IndexNow protocol."
-  },
-  INDEXNOW_INVALID_KEY: {
-    code: "INDEXNOW_INVALID_KEY",
-    severity: "warning",
-    category: "crawlability",
-    title: "IndexNow key format invalid",
-    description: "The IndexNow key does not match expected formats.",
-    impact: "IndexNow submissions may fail with invalid key format.",
-    howToFix: "Use a valid key format: 32-character hex or UUID format."
-  },
-  // Content Science (Novel Checks)
-  ZIPF_KEYWORD_STUFFING: {
-    code: "ZIPF_KEYWORD_STUFFING",
-    severity: "warning",
-    category: "content",
-    title: "Unnatural keyword distribution detected",
-    description: "Content deviates from natural language patterns (Zipf's law). Possible keyword stuffing.",
-    impact: "Search engines can detect unnatural text patterns, potentially triggering spam filters.",
-    howToFix: "Reduce repetition of over-used keywords and use more natural language."
-  },
-  LOW_CONTENT_ENTROPY: {
-    code: "LOW_CONTENT_ENTROPY",
-    severity: "warning",
-    category: "content",
-    title: "Low vocabulary diversity (thin content signal)",
-    description: "Content entropy is low, indicating repetitive or thin content.",
-    impact: "Low diversity content may be seen as low-quality by search engines.",
-    howToFix: "Expand vocabulary, add more unique insights, and reduce repetitive phrases."
-  },
-  HIGH_CONTENT_REPETITION: {
-    code: "HIGH_CONTENT_REPETITION",
-    severity: "notice",
-    category: "content",
-    title: "High content repetition detected",
-    description: "Content shows high repetition pattern.",
-    impact: "Highly repetitive content provides less value and may hurt engagement.",
-    howToFix: "Vary your vocabulary and sentence structures. Avoid repeating the same phrases."
-  },
-  BM25_KEYWORD_MISSING: {
-    code: "BM25_KEYWORD_MISSING",
-    severity: "warning",
-    category: "on-page",
-    title: "Target keyword not found",
-    description: "A target keyword is not present in your content at all.",
-    impact: "Page unlikely to rank for this keyword without any mention of it.",
-    howToFix: "Add natural mentions of the target keyword in your content."
-  },
-  BM25_KEYWORD_SATURATED: {
-    code: "BM25_KEYWORD_SATURATED",
-    severity: "notice",
-    category: "on-page",
-    title: "Keyword over-optimized",
-    description: "Keyword found many times. Additional mentions provide diminishing returns.",
-    impact: "Over-optimization can trigger spam signals.",
-    howToFix: "Use semantic variations and related terms instead of exact repetition."
-  },
-  // Site Maturity
-  CONTENT_AUTHORITY_IMBALANCE: {
-    code: "CONTENT_AUTHORITY_IMBALANCE",
-    severity: "warning",
-    category: "content",
-    title: "Content-to-authority imbalance",
-    description: "Site has many pages but limited backlink signals. Content is unlikely to rank.",
-    impact: "Most of your content may be invisible to search engines due to low domain authority.",
-    howToFix: "Stop publishing new content. Focus 100% on link building until you see ranking improvements."
-  },
-  GROWING_SITE_NO_BLOG: {
-    code: "GROWING_SITE_NO_BLOG",
-    severity: "notice",
-    category: "content",
-    title: "Growing site without blog/content hub",
-    description: "Site is in growth phase but lacks a blog or content section.",
-    impact: "Blog content is essential for attracting backlinks and building topical authority.",
-    howToFix: "Create a blog section with linkable content assets (guides, research, tools)."
-  },
-  // Keyword Cannibalization
-  INTERNAL_CANNIBALIZATION_SIGNAL: {
-    code: "INTERNAL_CANNIBALIZATION_SIGNAL",
-    severity: "warning",
-    category: "content",
-    title: "Duplicate H1 tags on page",
-    description: "Page has multiple H1 tags with duplicates, which can dilute keyword focus.",
-    impact: "Multiple similar H1s can confuse search engines about page topic.",
-    howToFix: "Use a single, unique H1 that clearly defines the page topic."
-  },
-  TITLE_H1_KEYWORD_MISMATCH: {
-    code: "TITLE_H1_KEYWORD_MISMATCH",
-    severity: "warning",
-    category: "on-page",
-    title: "Title and H1 target different keywords",
-    description: "The title tag and H1 heading have no overlapping keywords.",
-    impact: "Search engines may be confused about the primary topic of the page.",
-    howToFix: "Align title and H1 to target the same primary keyword or topic."
-  },
-  // ==================== ASSET MINIFICATION ====================
-  CSS_NOT_MINIFIED: {
-    code: "CSS_NOT_MINIFIED",
-    severity: "warning",
-    category: "performance",
-    title: "CSS files not minified",
-    description: "CSS files contain unnecessary whitespace, comments, or unoptimized code.",
-    impact: "Unminified CSS increases file size and page load time.",
-    howToFix: "Use a CSS minifier (cssnano, clean-css) or ensure build tools minify CSS in production."
-  },
-  JS_NOT_MINIFIED: {
-    code: "JS_NOT_MINIFIED",
-    severity: "warning",
-    category: "performance",
-    title: "JavaScript files not minified",
-    description: "JavaScript files contain unnecessary whitespace, comments, or long variable names.",
-    impact: "Unminified JavaScript increases file size, parse time, and page load time.",
-    howToFix: "Use a JS minifier (Terser, UglifyJS) or ensure build tools minify JS in production."
-  },
-  // ==================== PAGE RESOURCES ====================
-  PAGE_RESOURCES_EXCESSIVE: {
-    code: "PAGE_RESOURCES_EXCESSIVE",
-    severity: "error",
-    category: "performance",
-    title: "Excessive number of page resources",
-    description: "Page makes over 100 HTTP requests for resources.",
-    impact: "Too many HTTP requests cause slow page loads due to connection overhead and browser limits.",
-    howToFix: "Combine CSS/JS files, use image sprites, lazy-load resources, remove unused dependencies."
-  },
-  PAGE_RESOURCES_HIGH: {
-    code: "PAGE_RESOURCES_HIGH",
-    severity: "warning",
-    category: "performance",
-    title: "High number of page resources",
-    description: "Page makes over 50 HTTP requests for resources.",
-    impact: "Many HTTP requests increase page load time, especially on mobile networks.",
-    howToFix: "Bundle CSS/JS files, lazy-load images below the fold, consider critical CSS inlining."
-  },
-  PAGE_RESOURCES_THIRD_PARTY_HIGH: {
-    code: "PAGE_RESOURCES_THIRD_PARTY_HIGH",
-    severity: "warning",
-    category: "performance",
-    title: "Many third-party resources",
-    description: "Page loads many resources from third-party domains.",
-    impact: "Third-party resources add latency and are outside your control.",
-    howToFix: "Self-host critical third-party resources when possible. Use preconnect hints for remaining."
-  },
-  PAGE_RESOURCES_MANY_IFRAMES: {
-    code: "PAGE_RESOURCES_MANY_IFRAMES",
-    severity: "warning",
-    category: "performance",
-    title: "Multiple iframes detected",
-    description: "Page contains multiple iframes, each loading its own document.",
-    impact: "Iframes significantly increase page weight and can block the main thread.",
-    howToFix: "Lazy-load iframes below the fold. Consider native embeds or facade patterns."
-  },
-  // ==================== RESPONSIVE CSS ====================
-  RESPONSIVE_NO_VIEWPORT: {
-    code: "RESPONSIVE_NO_VIEWPORT",
-    severity: "error",
-    category: "mobile",
-    title: "Missing viewport meta tag",
-    description: "No viewport meta tag found for responsive design.",
-    impact: "Without viewport meta, mobile browsers render at desktop width and scale down.",
-    howToFix: 'Add <meta name="viewport" content="width=device-width, initial-scale=1"> to <head>.'
-  },
-  RESPONSIVE_NO_MEDIA_QUERIES: {
-    code: "RESPONSIVE_NO_MEDIA_QUERIES",
-    severity: "warning",
-    category: "mobile",
-    title: "No CSS media queries detected",
-    description: "No @media queries found in stylesheets.",
-    impact: "Without media queries, the site uses fixed layouts that do not adapt to screen sizes.",
-    howToFix: "Add CSS media queries for different screen sizes. Use mobile-first approach."
-  },
-  RESPONSIVE_NO_MOBILE_BREAKPOINT: {
-    code: "RESPONSIVE_NO_MOBILE_BREAKPOINT",
-    severity: "warning",
-    category: "mobile",
-    title: "No mobile breakpoints detected",
-    description: "Media queries exist but none target mobile screen sizes.",
-    impact: "Site may not be optimized for mobile devices, hurting majority of traffic.",
-    howToFix: "Add media queries for mobile: @media (max-width: 768px) { ... }"
-  },
-  // ==================== LINKS RATIO ====================
-  LINKS_NO_INTERNAL: {
-    code: "LINKS_NO_INTERNAL",
-    severity: "warning",
-    category: "links",
-    title: "No internal links found",
-    description: "Page has no internal links to other pages on the site.",
-    impact: "Internal links help search engines discover pages and distribute link equity.",
-    howToFix: "Add relevant internal links to related content or navigation."
-  },
-  LINKS_NO_EXTERNAL: {
-    code: "LINKS_NO_EXTERNAL",
-    severity: "notice",
-    category: "links",
-    title: "No external links found",
-    description: "Page has no links to external websites.",
-    impact: "Linking to authoritative sources improves credibility and content context.",
-    howToFix: "Add links to high-quality external sources that support your content."
-  },
-  LINKS_RATIO_POOR: {
-    code: "LINKS_RATIO_POOR",
-    severity: "warning",
-    category: "links",
-    title: "Poor internal-to-external link ratio",
-    description: "Page has more external links than internal links.",
-    impact: "Too many external links can dilute page authority and may look spammy.",
-    howToFix: "Add more internal links. Aim for at least 2 internal links per external link."
-  },
-  // ==================== URL SAFETY (Local Hash Database) ====================
-  URL_SAFETY_KNOWN_THREAT: {
-    code: "URL_SAFETY_KNOWN_THREAT",
-    severity: "error",
-    category: "security",
-    title: "Website URL matches known threat database",
-    description: "Your website URL matches entries in the local threat database.",
-    impact: "Browsers and security tools may block access to your site. Search engines may remove you from results.",
-    howToFix: "Scan your site for malware, remove any malicious content, and request removal from threat databases."
-  },
-  URL_SAFETY_EXTERNAL_THREAT: {
-    code: "URL_SAFETY_EXTERNAL_THREAT",
-    severity: "error",
-    category: "security",
-    title: "External links to known malicious URLs",
-    description: "External links point to URLs flagged in threat databases.",
-    impact: "Linking to malicious sites harms visitors and damages your reputation and rankings.",
-    howToFix: "Remove all links to flagged URLs immediately."
-  },
-  URL_SAFETY_SUSPICIOUS_DOMAIN: {
-    code: "URL_SAFETY_SUSPICIOUS_DOMAIN",
-    severity: "warning",
-    category: "security",
-    title: "Website URL has suspicious characteristics",
-    description: "Your URL shows patterns commonly associated with phishing or malicious sites.",
-    impact: "Users and security tools may distrust your site.",
-    howToFix: "Use a trustworthy domain structure. Avoid patterns that mimic other brands or use suspicious TLDs."
-  },
-  URL_SAFETY_SUSPICIOUS_EXTERNAL: {
-    code: "URL_SAFETY_SUSPICIOUS_EXTERNAL",
-    severity: "warning",
-    category: "security",
-    title: "External links with suspicious characteristics",
-    description: "External links show patterns associated with phishing or malicious sites.",
-    impact: "Linking to suspicious sites can harm visitors and rankings.",
-    howToFix: "Review and remove or replace suspicious external links."
-  },
-  URL_SAFETY_SHORTENERS: {
-    code: "URL_SAFETY_SHORTENERS",
-    severity: "notice",
-    category: "security",
-    title: "External links use URL shorteners",
-    description: "External links use URL shorteners, hiding the actual destination.",
-    impact: "URL shorteners reduce trust and SEO link value.",
-    howToFix: "Replace shortened URLs with direct links to the destination."
-  },
-  // ==================== FRAMEWORK-SPECIFIC SEO ====================
-  REACT_CSR_DETECTED: {
-    code: "REACT_CSR_DETECTED",
-    severity: "error",
-    category: "framework",
-    title: "Client-side rendered React app detected",
-    description: "React apps without SSR send empty HTML to crawlers. Search engines may not index your content.",
-    impact: "Critical - your content is likely invisible to Google.",
-    howToFix: "Migrate to Next.js for automatic SSR/SSG, add prerendering with react-snap, or use react-helmet-async with a prerender service."
-  },
-  NEXTJS_NO_METADATA_API: {
-    code: "NEXTJS_NO_METADATA_API",
-    severity: "warning",
-    category: "framework",
-    title: "Not using Next.js Metadata API",
-    description: "Next.js 13+ has a built-in Metadata API that is more reliable than third-party solutions.",
-    impact: "Missing out on Next.js optimized SEO features.",
-    howToFix: "Use export const metadata or generateMetadata in your page/layout files."
-  },
-  VUE_CSR_DETECTED: {
-    code: "VUE_CSR_DETECTED",
-    severity: "error",
-    category: "framework",
-    title: "Client-side rendered Vue app detected",
-    description: "Vue apps without SSR send empty HTML to crawlers.",
-    impact: "Your content may not be indexed by search engines.",
-    howToFix: "Migrate to Nuxt for automatic SSR/SSG, or add SSR with @vue/server-renderer."
-  },
-  ANGULAR_NO_UNIVERSAL: {
-    code: "ANGULAR_NO_UNIVERSAL",
-    severity: "error",
-    category: "framework",
-    title: "Angular app without Universal (SSR)",
-    description: "Client-side Angular apps send empty HTML to crawlers.",
-    impact: "Your content may not be indexed by search engines.",
-    howToFix: "Add Angular Universal for SSR: ng add @angular/ssr"
-  },
-  WORDPRESS_NO_SEO_PLUGIN: {
-    code: "WORDPRESS_NO_SEO_PLUGIN",
-    severity: "warning",
-    category: "framework",
-    title: "No SEO plugin detected",
-    description: "WordPress benefits greatly from an SEO plugin like Yoast or Rank Math.",
-    impact: "Missing automated SEO features like sitemaps, schema, and meta tag management.",
-    howToFix: "Install Yoast SEO or Rank Math plugin."
-  },
-  WORDPRESS_NO_CACHING: {
-    code: "WORDPRESS_NO_CACHING",
-    severity: "warning",
-    category: "framework",
-    title: "No caching plugin detected",
-    description: "WordPress without caching is slow, hurting Core Web Vitals.",
-    impact: "Poor performance affects user experience and rankings.",
-    howToFix: "Install WP Super Cache, W3 Total Cache, or LiteSpeed Cache."
-  },
-  SPA_EMPTY_BODY: {
-    code: "SPA_EMPTY_BODY",
-    severity: "error",
-    category: "framework",
-    title: "Single Page App with empty body",
-    description: "Page body contains minimal content, suggesting client-side rendering without SSR.",
-    impact: "Search engines see an empty page and cannot index your content.",
-    howToFix: "Implement server-side rendering, static site generation, or prerendering."
-  },
-  FRAMEWORK_OUTDATED: {
-    code: "FRAMEWORK_OUTDATED",
-    severity: "warning",
-    category: "framework",
-    title: "Outdated framework version detected",
-    description: "Running an outdated version of your framework may have security vulnerabilities and SEO bugs.",
-    impact: "Potential security issues and missing SEO improvements.",
-    howToFix: "Update to the latest stable version of your framework."
-  }
-};
-
-// src/audit/checks/agent-experience.ts
-var SIGNAL_PATHS = [
-  { path: "/llms-full.txt", description: "Full-site content dump for AI agents \u2014 the fuller sibling of llms.txt, measured as fetched roughly 2x more often" },
-  { path: "/skill.md", description: "SKILL.md capability manifest (Anthropic Agent Skills convention)" },
-  { path: "/mcp", description: "MCP (Model Context Protocol) server, discoverable at a conventional path" },
-  { path: "/.well-known/mcp.json", description: "MCP server descriptor at the .well-known convention" },
-  { path: "/openapi.json", description: "OpenAPI spec \u2014 lets an agent discover and call your API directly instead of scraping HTML" },
-  { path: "/.well-known/ai-plugin.json", description: "AI plugin manifest (older but still-referenced convention for agent tool discovery)" }
-];
-async function fetchBody(baseUrl, path) {
+async function crawlUrl(params) {
+  const { url } = params;
   try {
-    const url = new URL(path, baseUrl).href;
+    const start = Date.now();
     const response = await (0,_chunk_SWTM7CDR_mjs__WEBPACK_IMPORTED_MODULE_1__/* .httpGet */ .lx)(url, {
-      timeout: 8e3,
+      timeout: 3e4,
       validateStatus: () => true
     });
-    return { status: response.status, body: String(response.data ?? "") };
-  } catch {
-    return null;
+    const loadTime = Date.now() - start;
+    const result = {
+      url,
+      html: response.data,
+      statusCode: response.status,
+      headers: response.headers,
+      loadTime
+    };
+    return { success: true, data: result };
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Unknown error crawling URL"
+    };
   }
 }
-async function pathExists(baseUrl, path, fallbackBody) {
-  const result = await fetchBody(baseUrl, path);
-  if (!result) return false;
-  if (result.status === 404) return false;
-  if (result.status < 200 || result.status >= 400) return false;
-  if (fallbackBody != null && result.body === fallbackBody) return false;
-  return true;
-}
-async function checkAgentExperience(baseUrl) {
-  const issues = [];
-  const probePath = `/__rankcli_ax_probe_${Math.random().toString(36).slice(2)}`;
-  const baseline = await fetchBody(baseUrl, probePath);
-  const fallbackBody = baseline && baseline.status >= 200 && baseline.status < 400 ? baseline.body : null;
-  const signals = await Promise.all(
-    SIGNAL_PATHS.map(async ({ path, description }) => ({
-      path,
-      description,
-      present: await pathExists(baseUrl, path, fallbackBody)
-    }))
-  );
-  const presentCount = signals.filter((s) => s.present).length;
-  const score = Math.round(presentCount / signals.length * 100);
-  if (presentCount === 0) {
-    issues.push({
-      ...ISSUE_DEFINITIONS.NO_AGENT_EXPERIENCE_SURFACE,
-      affectedUrls: [baseUrl],
-      details: { checkedPaths: SIGNAL_PATHS.map((s) => s.path) }
-    });
-  }
-  return { issues, data: { signals, score } };
-}
-
-// src/audit/checks/ai-readiness.ts
-async function checkLlmsTxt(baseUrl) {
-  const issues = [];
-  const url = new URL("/llms.txt", baseUrl).href;
+async function extractMeta(params) {
+  const { html } = params;
   try {
-    const response = await (0,_chunk_SWTM7CDR_mjs__WEBPACK_IMPORTED_MODULE_1__/* .httpGet */ .lx)(url, {
+    const $ = cheerio__WEBPACK_IMPORTED_MODULE_0__/* .load */ .Hh(html);
+    const collectMeta = (selector) => {
+      const vals = [];
+      $(selector).each((_, el) => {
+        const content = $(el).attr("content");
+        if (content !== void 0) vals.push(content.trim());
+      });
+      return vals;
+    };
+    const descriptions = collectMeta('meta[name="description"]');
+    const canonicalUrls = [];
+    $('link[rel="canonical"]').each((_, el) => {
+      const href = $(el).attr("href");
+      if (href !== void 0) canonicalUrls.push(href.trim());
+    });
+    const ogTitles = collectMeta('meta[property="og:title"], meta[name="og:title"]');
+    const ogDescriptions = collectMeta('meta[property="og:description"], meta[name="og:description"]');
+    const ogImages = collectMeta('meta[property="og:image"], meta[name="og:image"]');
+    const ogUrls = collectMeta('meta[property="og:url"], meta[name="og:url"]');
+    const ogTypes = collectMeta('meta[property="og:type"], meta[name="og:type"]');
+    const ogSiteNames = collectMeta('meta[property="og:site_name"], meta[name="og:site_name"]');
+    const twCards = collectMeta('meta[name="twitter:card"], meta[property="twitter:card"]');
+    const twTitles = collectMeta('meta[name="twitter:title"], meta[property="twitter:title"]');
+    const twDescriptions = collectMeta('meta[name="twitter:description"], meta[property="twitter:description"]');
+    const twImages = collectMeta('meta[name="twitter:image"], meta[property="twitter:image"]');
+    const twSites = collectMeta('meta[name="twitter:site"], meta[property="twitter:site"]');
+    const allValues = {
+      description: descriptions,
+      canonical: canonicalUrls,
+      "og:title": ogTitles,
+      "og:description": ogDescriptions,
+      "og:image": ogImages,
+      "og:url": ogUrls,
+      "og:type": ogTypes,
+      "og:site_name": ogSiteNames,
+      "twitter:card": twCards,
+      "twitter:title": twTitles,
+      "twitter:description": twDescriptions,
+      "twitter:image": twImages,
+      "twitter:site": twSites
+    };
+    const duplicates = {};
+    for (const [key, vals] of Object.entries(allValues)) {
+      if (vals.length > 1) {
+        duplicates[key] = vals;
+      }
+    }
+    const meta = {
+      title: $("title").first().text().trim() || void 0,
+      description: descriptions[0],
+      canonical: canonicalUrls[0],
+      canonicalUrls,
+      robots: $('meta[name="robots"]').attr("content"),
+      viewport: $('meta[name="viewport"]').attr("content"),
+      charset: $("meta[charset]").attr("charset") || $('meta[http-equiv="Content-Type"]').attr("content"),
+      openGraph: {
+        title: ogTitles[0],
+        description: ogDescriptions[0],
+        image: ogImages[0],
+        images: ogImages,
+        url: ogUrls[0],
+        type: ogTypes[0],
+        siteName: ogSiteNames[0]
+      },
+      twitter: {
+        card: twCards[0],
+        title: twTitles[0],
+        description: twDescriptions[0],
+        image: twImages[0],
+        site: twSites[0]
+      },
+      other: {},
+      allValues,
+      duplicates
+    };
+    $("meta").each((_, el) => {
+      const name = $(el).attr("name") || $(el).attr("property");
+      const content = $(el).attr("content");
+      if (name && content && !name.startsWith("og:") && !name.startsWith("twitter:")) {
+        if (!["description", "robots", "viewport"].includes(name)) {
+          meta.other[name] = content;
+        }
+      }
+    });
+    return { success: true, data: meta };
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Error extracting meta"
+    };
+  }
+}
+async function analyzeHeadings(params) {
+  const { html } = params;
+  try {
+    const $ = cheerio__WEBPACK_IMPORTED_MODULE_0__/* .load */ .Hh(html);
+    const headings = [];
+    $("h1, h2, h3, h4, h5, h6").each((_, el) => {
+      const tag = el.tagName.toLowerCase();
+      headings.push({
+        tag,
+        text: $(el).text().trim(),
+        level: parseInt(tag.charAt(1), 10)
+      });
+    });
+    return { success: true, data: headings };
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Error analyzing headings"
+    };
+  }
+}
+async function extractImages(params) {
+  const { html } = params;
+  try {
+    const $ = cheerio__WEBPACK_IMPORTED_MODULE_0__/* .load */ .Hh(html);
+    const images = [];
+    $("img").each((_, el) => {
+      images.push({
+        src: $(el).attr("src") || "",
+        alt: $(el).attr("alt") || null,
+        width: $(el).attr("width"),
+        height: $(el).attr("height"),
+        loading: $(el).attr("loading")
+      });
+    });
+    return { success: true, data: images };
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Error extracting images"
+    };
+  }
+}
+async function extractLinks(params) {
+  const { html, baseUrl } = params;
+  try {
+    const $ = cheerio__WEBPACK_IMPORTED_MODULE_0__/* .load */ .Hh(html);
+    const links = [];
+    const baseHostname = new URL(baseUrl).hostname;
+    $("a[href]").each((_, el) => {
+      const href = $(el).attr("href") || "";
+      const rel = $(el).attr("rel") || "";
+      let isInternal = false;
+      try {
+        if (href.startsWith("/") || href.startsWith("#")) {
+          isInternal = true;
+        } else {
+          const linkHostname = new URL(href).hostname;
+          isInternal = linkHostname === baseHostname;
+        }
+      } catch {
+        isInternal = true;
+      }
+      links.push({
+        href,
+        text: $(el).text().trim(),
+        isInternal,
+        isNofollow: rel.includes("nofollow")
+      });
+    });
+    return { success: true, data: links };
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Error extracting links"
+    };
+  }
+}
+async function extractSchema(params) {
+  const { html } = params;
+  try {
+    const $ = cheerio__WEBPACK_IMPORTED_MODULE_0__/* .load */ .Hh(html);
+    const schemas = [];
+    $('script[type="application/ld+json"]').each((_, el) => {
+      try {
+        const content = $(el).html();
+        if (content) {
+          const data = JSON.parse(content);
+          schemas.push({
+            type: data["@type"] || "Unknown",
+            data
+          });
+        }
+      } catch {
+      }
+    });
+    return { success: true, data: schemas };
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Error extracting schema"
+    };
+  }
+}
+async function checkRobots(params) {
+  try {
+    const baseUrl = new URL(params.url);
+    const robotsUrl = `${baseUrl.protocol}//${baseUrl.host}/robots.txt`;
+    const response = await (0,_chunk_SWTM7CDR_mjs__WEBPACK_IMPORTED_MODULE_1__/* .httpGet */ .lx)(robotsUrl, {
       timeout: 1e4,
       validateStatus: () => true
     });
-    if (response.status === 404 || response.status >= 400) {
-      issues.push({
-        ...ISSUE_DEFINITIONS.LLMS_TXT_MISSING,
-        affectedUrls: [url]
-      });
+    if (response.status === 200) {
       return {
-        issues,
-        data: { exists: false, valid: false, errors: ["File not found"] }
+        success: true,
+        data: {
+          exists: true,
+          content: response.data,
+          url: robotsUrl
+        }
       };
     }
-    const content = response.data;
-    if ((0,_chunk_SWTM7CDR_mjs__WEBPACK_IMPORTED_MODULE_1__/* .looksLikeHtmlFallback */ .Bp)(content, response.headers?.["content-type"])) {
-      issues.push({
-        ...ISSUE_DEFINITIONS.LLMS_TXT_MISSING,
-        affectedUrls: [url]
-      });
-      return { issues, data: { exists: false, valid: false, errors: ["File not found (the site served HTML)"] } };
-    }
-    const lines = content.split("\n").filter((line) => line.trim());
-    const errors = [];
-    let valid = true;
-    if (lines.length === 0) {
-      errors.push("File is empty");
-      valid = false;
-    } else if (!lines[0].startsWith("#")) {
-      errors.push("File should start with a markdown heading (# Site Name)");
-      valid = false;
-    }
-    const hasDescription = content.toLowerCase().includes("## ") || content.length > 50;
-    if (!hasDescription) {
-      errors.push("File should contain meaningful content describing your site for AI");
-      valid = false;
-    }
-    if (!valid) {
-      issues.push({
-        ...ISSUE_DEFINITIONS.LLMS_TXT_INVALID,
-        affectedUrls: [url],
-        details: { errors }
-      });
-    }
     return {
-      issues,
-      data: { exists: true, content, valid, errors }
+      success: true,
+      data: {
+        exists: false,
+        url: robotsUrl
+      }
     };
   } catch (error) {
-    issues.push({
-      ...ISSUE_DEFINITIONS.LLMS_TXT_MISSING,
-      affectedUrls: [url],
-      details: { error: error instanceof Error ? error.message : "Unknown error" }
-    });
     return {
-      issues,
-      data: { exists: false, valid: false, errors: ["Failed to fetch"] }
+      success: false,
+      error: error instanceof Error ? error.message : "Error checking robots.txt"
     };
   }
 }
-function parseContentSignal(robotsTxtContent) {
-  for (const line of robotsTxtContent.split("\n")) {
-    const trimmed = line.trim();
-    if (trimmed.toLowerCase().startsWith("content-signal:")) {
-      return trimmed.substring(trimmed.indexOf(":") + 1).trim();
-    }
-  }
-  return null;
-}
-function parseRobotsGroups(content) {
-  const groups = /* @__PURE__ */ new Map();
-  let current = [];
-  let lastWasAgent = false;
-  for (const raw of content.split("\n")) {
-    const line = raw.replace(/#.*$/, "").trim();
-    if (!line) continue;
-    const colon = line.indexOf(":");
-    if (colon === -1) continue;
-    const directive = line.slice(0, colon).trim().toLowerCase();
-    const value = line.slice(colon + 1).trim();
-    if (directive === "user-agent") {
-      if (!lastWasAgent) current = [];
-      current.push(value.toLowerCase());
-      lastWasAgent = true;
-      for (const token of current) if (!groups.has(token)) groups.set(token, { disallowAll: false, allowRoot: false });
-      continue;
-    }
-    lastWasAgent = false;
-    if (directive === "disallow" && (value === "/" || value === "/*")) {
-      for (const token of current) groups.get(token).disallowAll = true;
-    } else if (directive === "allow" && (value === "/" || value === "/*")) {
-      for (const token of current) groups.get(token).allowRoot = true;
-    }
-  }
-  return groups;
-}
-function isDisallowed(bot, groups) {
-  const own = bot.robotsTokens.map((token) => groups.get(token)).filter((g) => !!g);
-  if (own.length > 0) return own.some((g) => g.disallowAll) && !own.some((g) => g.allowRoot);
-  const star = groups.get("*");
-  return !!star?.disallowAll;
-}
-function emptyClasses() {
-  return {
-    search: { allowed: [], disallowed: [] },
-    "ai-search": { allowed: [], disallowed: [] },
-    user: { allowed: [], disallowed: [] },
-    training: { allowed: [], disallowed: [] }
-  };
-}
-function allAllowed(robotsExists) {
-  const classes = emptyClasses();
-  for (const bot of KNOWN_BOTS) classes[bot.class].allowed.push(bot.name);
-  return { robotsExists, blockedBots: [], allowedBots: KNOWN_BOTS.map((b) => b.name), allBlocked: false, contentSignal: null, classes };
-}
-async function checkAIBotBlocking(baseUrl) {
-  const issues = [];
-  const url = new URL("/robots.txt", baseUrl).href;
-  let content;
+async function checkSitemap(params) {
   try {
-    const response = await (0,_chunk_SWTM7CDR_mjs__WEBPACK_IMPORTED_MODULE_1__/* .httpGet */ .lx)(url, { timeout: 1e4, validateStatus: () => true });
-    if (response.status >= 400 || (0,_chunk_SWTM7CDR_mjs__WEBPACK_IMPORTED_MODULE_1__/* .looksLikeHtmlFallback */ .Bp)(response.data, response.headers?.["content-type"])) {
-      return { issues, data: allAllowed(false) };
+    const baseUrl = new URL(params.url);
+    const sitemapUrls = [
+      `${baseUrl.protocol}//${baseUrl.host}/sitemap.xml`,
+      `${baseUrl.protocol}//${baseUrl.host}/sitemap_index.xml`,
+      `${baseUrl.protocol}//${baseUrl.host}/sitemap/sitemap.xml`
+    ];
+    for (const sitemapUrl of sitemapUrls) {
+      try {
+        const response = await (0,_chunk_SWTM7CDR_mjs__WEBPACK_IMPORTED_MODULE_1__/* .httpGet */ .lx)(sitemapUrl, {
+          timeout: 1e4
+        });
+        if (response.status === 200 && response.data.includes("<?xml")) {
+          const $ = cheerio__WEBPACK_IMPORTED_MODULE_0__/* .load */ .Hh(response.data, { xmlMode: true });
+          const urlCount = $("url").length || $("sitemap").length;
+          return {
+            success: true,
+            data: {
+              exists: true,
+              url: sitemapUrl,
+              urlCount,
+              content: response.data.substring(0, 2e3)
+              // First 2KB
+            }
+          };
+        }
+      } catch {
+      }
     }
-    content = response.data;
-  } catch {
-    return { issues, data: allAllowed(false) };
+    return {
+      success: true,
+      data: {
+        exists: false
+      }
+    };
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Error checking sitemap"
+    };
   }
-  const groups = parseRobotsGroups(content);
-  const classes = emptyClasses();
-  const blockedBots = [];
-  const allowedBots = [];
-  for (const bot of KNOWN_BOTS) {
-    if (isDisallowed(bot, groups)) {
-      classes[bot.class].disallowed.push(bot.name);
-      blockedBots.push(bot.name);
-    } else {
-      classes[bot.class].allowed.push(bot.name);
-      allowedBots.push(bot.name);
-    }
-  }
-  const aiBots = KNOWN_BOTS.filter((bot) => bot.class !== "search");
-  const allBlocked = aiBots.every((bot) => blockedBots.includes(bot.name));
-  const names = (cls) => classes[cls].disallowed.join(", ");
-  if (allBlocked) {
-    issues.push({
-      ...ISSUE_DEFINITIONS.AI_BOT_BLOCKED_ALL,
-      affectedUrls: [url],
-      details: { blockedBots, classes }
-    });
-  } else {
-    if (classes["ai-search"].disallowed.length > 0) {
-      issues.push({
-        ...ISSUE_DEFINITIONS.AI_SEARCH_BOTS_DISALLOWED,
-        description: `robots.txt disallows ${names("ai-search")}. ${ISSUE_DEFINITIONS.AI_SEARCH_BOTS_DISALLOWED.description}`,
-        affectedUrls: [url],
-        details: { disallowed: classes["ai-search"].disallowed }
-      });
-    }
-    if (classes.user.disallowed.length > 0) {
-      issues.push({
-        ...ISSUE_DEFINITIONS.AI_USER_FETCH_DISALLOWED,
-        description: `robots.txt disallows ${names("user")}. ${ISSUE_DEFINITIONS.AI_USER_FETCH_DISALLOWED.description}`,
-        affectedUrls: [url],
-        details: { disallowed: classes.user.disallowed }
-      });
-    }
-    if (classes.training.disallowed.length > 0) {
-      issues.push({
-        ...ISSUE_DEFINITIONS.AI_TRAINING_BOTS_DISALLOWED,
-        description: `robots.txt disallows ${names("training")}. ${ISSUE_DEFINITIONS.AI_TRAINING_BOTS_DISALLOWED.description}`,
-        affectedUrls: [url],
-        details: { disallowed: classes.training.disallowed }
-      });
-    }
-  }
-  return {
-    issues,
-    data: { robotsExists: true, blockedBots, allowedBots, allBlocked, contentSignal: parseContentSignal(content), classes }
-  };
-}
-function checkJSRenderingRatio(html, url) {
-  const issues = [];
-  const $ = cheerio__WEBPACK_IMPORTED_MODULE_0__/* .load */ .Hh(html);
-  $("script, style, noscript").remove();
-  const staticText = $("body").text().replace(/\s+/g, " ").trim();
-  const staticWordCount = staticText.split(/\s+/).filter((word) => word.length > 0).length;
-  const hasReactRoot = $("#root, #app, #__next, [data-reactroot]").length > 0;
-  const hasVueApp = $("#app[data-v-app], [data-v-]").length > 0;
-  const hasAngularApp = $("[ng-app], [data-ng-app]").length > 0;
-  const hasEmptyBody = staticWordCount < 50;
-  let ratio = 0;
-  if (hasEmptyBody && (hasReactRoot || hasVueApp || hasAngularApp)) {
-    ratio = 90;
-  } else if (hasReactRoot || hasVueApp || hasAngularApp) {
-    ratio = 50;
-  } else if (staticWordCount < 100) {
-    ratio = 60;
-  } else {
-    ratio = 10;
-  }
-  const hasNoScript = $("noscript").length > 0;
-  if (hasNoScript && ratio > 50) {
-    ratio -= 20;
-  }
-  if (ratio > 50) {
-    issues.push({
-      ...ISSUE_DEFINITIONS.HIGH_JS_RENDERING_RATIO,
-      affectedUrls: [url],
-      details: { ratio: `${ratio}%`, staticWordCount }
-    });
-  }
-  return {
-    issues,
-    data: { ratio, staticWordCount }
-  };
-}
-async function checkCloudflareAICrawlerGate(baseUrl, botBlocking) {
-  const issues = [];
-  let behindCloudflare = false;
-  try {
-    const response = await (0,_chunk_SWTM7CDR_mjs__WEBPACK_IMPORTED_MODULE_1__/* .httpGet */ .lx)(baseUrl, {
-      timeout: 1e4,
-      validateStatus: () => true
-    });
-    const server = response.headers["server"] || "";
-    behindCloudflare = server.toLowerCase().includes("cloudflare") || "cf-ray" in response.headers;
-  } catch {
-    behindCloudflare = false;
-  }
-  const hasExplicitAIRules = botBlocking.robotsExists && (botBlocking.blockedBots.length > 0 || !!botBlocking.contentSignal);
-  const ambiguous = behindCloudflare && !hasExplicitAIRules;
-  if (ambiguous) {
-    issues.push({
-      ...ISSUE_DEFINITIONS.CLOUDFLARE_AI_CRAWLER_GATE_AMBIGUOUS,
-      affectedUrls: [baseUrl]
-    });
-  }
-  return {
-    issues,
-    data: { behindCloudflare, hasExplicitAIRules, ambiguous }
-  };
-}
-async function runAIReadinessChecks(baseUrl, html) {
-  const allIssues = [];
-  const llmsResult = await checkLlmsTxt(baseUrl);
-  allIssues.push(...llmsResult.issues);
-  const botResult = await checkAIBotBlocking(baseUrl);
-  allIssues.push(...botResult.issues);
-  const jsResult = checkJSRenderingRatio(html, baseUrl);
-  allIssues.push(...jsResult.issues);
-  const cfGateResult = await checkCloudflareAICrawlerGate(baseUrl, botResult.data);
-  allIssues.push(...cfGateResult.issues);
-  const agentExperienceResult = await checkAgentExperience(baseUrl);
-  allIssues.push(...agentExperienceResult.issues);
-  return {
-    issues: allIssues,
-    data: {
-      llmsTxt: llmsResult.data,
-      botBlocking: botResult.data,
-      jsRenderingRatio: jsResult.data.ratio,
-      cloudflareAIGate: cfGateResult.data,
-      agentExperience: agentExperienceResult.data
-    }
-  };
 }
 
-// src/analyzers/geo-analyzer.ts
-
-var AI_CRAWLERS = Object.fromEntries(
-  KNOWN_BOTS.map((bot) => [
-    bot.name,
-    {
-      userAgent: bot.name,
-      company: BOT_OPERATOR[bot.name] ?? "",
-      purpose: `${BOT_CLASS_LABEL[bot.class].replace(/s$/, "")}: blocking it costs ${bot.loses}`,
-      class: bot.class,
-      loses: bot.loses
-    }
-  ])
-);
-function analyzeRobotsTxtForAI(robotsTxt) {
-  const groups = parseRobotsGroups(robotsTxt);
-  const byClass = {
-    search: { allowed: [], blocked: [] },
-    "ai-search": { allowed: [], blocked: [] },
-    user: { allowed: [], blocked: [] },
-    training: { allowed: [], blocked: [] }
-  };
-  for (const bot of KNOWN_BOTS) {
-    (isDisallowed(bot, groups) ? byClass[bot.class].blocked : byClass[bot.class].allowed).push(bot.name);
-  }
-  const blocked = Object.keys(byClass).flatMap((cls) => byClass[cls].blocked);
-  const allowed = Object.keys(byClass).flatMap((cls) => byClass[cls].allowed);
-  const recommendations = [];
-  const list = (cls) => byClass[cls].blocked.join(", ");
-  if (byClass.search.blocked.length > 0) {
-    recommendations.push(`\u{1F6A8} ${list("search")} disallowed: the site is out of the index that most AI answers draw from, not only out of search.`);
-  }
-  if (byClass["ai-search"].blocked.length > 0) {
-    recommendations.push(`\u26A0\uFE0F ${list("ai-search")} disallowed: the site is out of those assistants' answers (OpenAI: a site opted out of OAI-SearchBot is not shown in ChatGPT search answers). Allow them in their own group; an Allow there wins over a wildcard Disallow.`);
-  }
-  if (byClass.user.blocked.length > 0) {
-    recommendations.push(`\u26A0\uFE0F ${list("user")} disallowed: these fetch one page because a user asked about it, so the assistant answers "I cannot access that page".`);
-  }
-  if (byClass.training.blocked.length > 0) {
-    recommendations.push(`\u2139\uFE0F ${list("training")} disallowed: training crawlers only. No search or answer visibility is lost; keep it if that is the policy.`);
-  }
-  if (recommendations.length === 0) {
-    recommendations.push("\u2705 Every crawler class is allowed in robots.txt. A CDN or WAF can still refuse them in front of the origin; `rankcli audit` fetches as each bot to check.");
-  }
-  return { allowed, blocked, byClass, recommendations };
-}
-function detectRenderingMode(html) {
-  const $ = cheerio__WEBPACK_IMPORTED_MODULE_0__/* .load */ .Hh(html);
-  const signals = [];
-  const hasNextData = html.includes("__NEXT_DATA__");
-  const hasNuxtData = html.includes("__NUXT__");
-  const hasGatsbyData = html.includes("___gatsby");
-  const hasAstroIsland = html.includes("astro-island");
-  const bodyText = $("body").text().replace(/\s+/g, " ").trim();
-  const hasMinimalContent = bodyText.length < 200;
-  const hasRootDiv = $("#root, #app, #__next, #__nuxt").length > 0;
-  const hasReactRoot = $("[data-reactroot]").length > 0;
-  const hasPrerender = $('meta[name="prerender-status-code"]').length > 0 || $('meta[name="fragment"]').attr("content") === "!";
-  const paragraphs = $("p").length;
-  const headings = $("h1, h2, h3, h4, h5, h6").length;
-  const hasSubstantialContent = paragraphs > 2 || headings > 2;
-  let serverSideRendered = false;
-  let jsRenderingRequired = false;
-  if (hasNextData || hasNuxtData || hasGatsbyData || hasAstroIsland) {
-    serverSideRendered = true;
-    signals.push("Meta-framework SSR detected");
-  }
-  if (hasMinimalContent && hasRootDiv) {
-    jsRenderingRequired = true;
-    signals.push("SPA with minimal server content detected");
-  }
-  if (hasSubstantialContent) {
-    serverSideRendered = true;
-    signals.push("Substantial HTML content present");
-  }
-  if (hasReactRoot && !hasNextData && hasMinimalContent) {
-    jsRenderingRequired = true;
-    signals.push("Client-side React app detected");
-  }
-  return {
-    serverSideRendered,
-    jsRenderingRequired,
-    hasPrerendering: hasPrerender,
-    contentInHTML: hasSubstantialContent,
-    signals
-  };
-}
-function analyzeContentStructure(html) {
-  const $ = cheerio__WEBPACK_IMPORTED_MODULE_0__/* .load */ .Hh(html);
-  const jsonLdScripts = $('script[type="application/ld+json"]');
-  let hasStructuredData = jsonLdScripts.length > 0;
-  let hasFAQSchema = false;
-  let hasHowToSchema = false;
-  let hasArticleSchema = false;
-  let hasProductSchema = false;
-  jsonLdScripts.each((_, el) => {
-    try {
-      const content = $(el).html() || "";
-      if (content.includes('"FAQPage"') || content.includes('"@type":"FAQPage"')) {
-        hasFAQSchema = true;
-      }
-      if (content.includes('"HowTo"') || content.includes('"@type":"HowTo"')) {
-        hasHowToSchema = true;
-      }
-      if (content.includes('"Article"') || content.includes('"BlogPosting"') || content.includes('"NewsArticle"')) {
-        hasArticleSchema = true;
-      }
-      if (content.includes('"Product"')) {
-        hasProductSchema = true;
-      }
-    } catch {
-    }
-  });
-  const hasBreadcrumbs = $('[itemtype*="BreadcrumbList"], .breadcrumb, .breadcrumbs, nav[aria-label*="breadcrumb"]').length > 0 || html.includes('"BreadcrumbList"');
-  const h1Count = $("h1").length;
-  const h2Count = $("h2").length;
-  const h3Count = $("h3").length;
-  let headingHierarchy = "poor";
-  if (h1Count === 1 && h2Count >= 2 && h3Count >= 0) {
-    headingHierarchy = "good";
-  } else if (h1Count === 1 && h2Count >= 1) {
-    headingHierarchy = "needs-work";
-  }
-  const contentSections = $('section, article, .section, [class*="section"]').length;
-  const listsAndTables = $("ul, ol, table, dl").length;
-  return {
-    hasStructuredData,
-    hasFAQSchema,
-    hasHowToSchema,
-    hasArticleSchema,
-    hasProductSchema,
-    hasBreadcrumbs,
-    headingHierarchy,
-    contentSections,
-    listsAndTables
-  };
-}
-function analyzeCitationReadiness(html) {
-  const $ = cheerio__WEBPACK_IMPORTED_MODULE_0__/* .load */ .Hh(html);
-  const bodyText = $("body").text();
-  const hasCitations = $('cite, blockquote, [class*="citation"], [class*="reference"]').length > 0 || /\[\d+\]|\(\d{4}\)/.test(bodyText);
-  const externalLinks = $('a[href^="http"]').filter((_, el) => {
-    const href = $(el).attr("href") || "";
-    return !href.includes(new URL(href).hostname);
-  });
-  const hasExternalLinks = externalLinks.length > 0;
-  const hasStatistics = /\d+%|\d+\s*(million|billion|thousand)|increased by \d+|decreased by \d+/i.test(bodyText);
-  const hasQuotes = $("blockquote, q").length > 0 || /"[^"]{20,}"/.test(bodyText);
-  const hasAuthorInfo = $('[rel="author"], .author, [class*="author"], [itemtype*="Person"]').length > 0 || $('meta[name="author"]').length > 0;
-  const hasPublishDate = $('time[datetime], meta[property="article:published_time"], .publish-date, .date').length > 0;
-  const hasLastModified = $('meta[property="article:modified_time"], .updated, .modified').length > 0;
-  const trustSignals = [];
-  if (hasCitations) trustSignals.push("Citations present");
-  if (hasExternalLinks) trustSignals.push("External source links");
-  if (hasStatistics) trustSignals.push("Statistical data");
-  if (hasQuotes) trustSignals.push("Expert quotes");
-  if (hasAuthorInfo) trustSignals.push("Author attribution");
-  if (hasPublishDate) trustSignals.push("Publish date");
-  if (hasLastModified) trustSignals.push("Last modified date");
-  return {
-    hasCitations,
-    hasExternalLinks,
-    hasStatistics,
-    hasQuotes,
-    hasAuthorInfo,
-    hasPublishDate,
-    hasLastModified,
-    trustSignals
-  };
-}
-function analyzeEntityExtraction(html) {
-  const $ = cheerio__WEBPACK_IMPORTED_MODULE_0__/* .load */ .Hh(html);
-  const bodyText = $("body").text();
-  const definedTerms = [];
-  $("dfn, abbr[title]").each((_, el) => {
-    const term = $(el).text().trim();
-    if (term) definedTerms.push(term);
-  });
-  const hasDefinitions = /is defined as|refers to|means that|is the process of/i.test(bodyText) || $('dfn, .definition, [class*="definition"]').length > 0;
-  const hasComparisons = /compared to|versus|vs\.|unlike|similar to|difference between/i.test(bodyText) || $('table[class*="comparison"], .comparison, [class*="versus"]').length > 0;
-  let questionAnswerPairs = 0;
-  $('details, .faq-item, [class*="question"], [class*="accordion"]').each(() => {
-    questionAnswerPairs++;
-  });
-  $("h2, h3, h4").each((_, el) => {
-    const text = $(el).text();
-    if (/^(what|how|why|when|where|who|which|can|does|is|are|should|will)\s/i.test(text) || text.endsWith("?")) {
-      questionAnswerPairs++;
-    }
-  });
-  const namedEntities = [];
-  $("strong, b").each((_, el) => {
-    const text = $(el).text().trim();
-    if (text.length > 2 && text.length < 50 && /^[A-Z]/.test(text)) {
-      if (!namedEntities.includes(text)) namedEntities.push(text);
-    }
-  });
-  return {
-    namedEntities: namedEntities.slice(0, 20),
-    // Limit to top 20
-    definedTerms,
-    hasDefinitions,
-    hasComparisons,
-    questionAnswerPairs
-  };
-}
-function calculateLLMSignals(structure, citation, entity, html) {
-  const $ = cheerio__WEBPACK_IMPORTED_MODULE_0__/* .load */ .Hh(html);
-  let contentClarity = 0;
-  if (structure.headingHierarchy === "good") contentClarity += 30;
-  else if (structure.headingHierarchy === "needs-work") contentClarity += 15;
-  contentClarity += Math.min(structure.listsAndTables * 5, 25);
-  contentClarity += Math.min(structure.contentSections * 5, 20);
-  if (structure.hasBreadcrumbs) contentClarity += 10;
-  contentClarity += entity.hasDefinitions ? 15 : 0;
-  contentClarity = Math.min(contentClarity, 100);
-  let factDensity = 0;
-  if (citation.hasStatistics) factDensity += 25;
-  if (citation.hasCitations) factDensity += 20;
-  if (citation.hasExternalLinks) factDensity += 15;
-  if (citation.hasQuotes) factDensity += 15;
-  factDensity += Math.min(entity.questionAnswerPairs * 5, 25);
-  factDensity = Math.min(factDensity, 100);
-  let structureQuality = 0;
-  if (structure.hasStructuredData) structureQuality += 25;
-  if (structure.hasFAQSchema) structureQuality += 20;
-  if (structure.hasArticleSchema) structureQuality += 15;
-  if (structure.hasHowToSchema) structureQuality += 15;
-  if (structure.hasProductSchema) structureQuality += 10;
-  structureQuality += structure.headingHierarchy === "good" ? 15 : 0;
-  structureQuality = Math.min(structureQuality, 100);
-  let citationQuality = 0;
-  citationQuality += citation.trustSignals.length * 12;
-  if (citation.hasAuthorInfo) citationQuality += 15;
-  if (citation.hasPublishDate && citation.hasLastModified) citationQuality += 15;
-  citationQuality = Math.min(citationQuality, 100);
-  const overallLLMFriendliness = Math.round(
-    contentClarity * 0.25 + factDensity * 0.25 + structureQuality * 0.3 + citationQuality * 0.2
-  );
-  return {
-    contentClarity,
-    factDensity,
-    structureQuality,
-    citationQuality,
-    overallLLMFriendliness
-  };
-}
-function generateGEOIssues(aiAccess, structure, citation, entity, llmSignals, url) {
+// src/tools/analyzer.ts
+async function analyzeUrl(params) {
+  const { url } = params;
   const issues = [];
-  if (aiAccess.blockedCrawlers.length > 0) {
+  try {
+    const crawlResult = await crawlUrl({ url });
+    if (!crawlResult.success || !crawlResult.data) {
+      return { success: false, error: `Failed to crawl URL: ${crawlResult.error}` };
+    }
+    const { html, statusCode, loadTime } = crawlResult.data;
+    if (statusCode !== 200) {
+      issues.push({
+        severity: "critical",
+        category: "technical",
+        code: "HTTP_ERROR",
+        message: `Page returned HTTP ${statusCode}`,
+        impact: "Search engines cannot index pages that return error codes"
+      });
+    }
+    const metaResult = await extractMeta({ html, url });
+    if (metaResult.success && metaResult.data) {
+      const meta = metaResult.data;
+      analyzeMeta(meta, url, issues);
+    }
+    const headingsResult = await analyzeHeadings({ html });
+    if (headingsResult.success && headingsResult.data) {
+      const headings = headingsResult.data;
+      analyzeHeadingStructure(headings, issues);
+    }
+    const imagesResult = await extractImages({ html });
+    if (imagesResult.success && imagesResult.data) {
+      const images = imagesResult.data;
+      analyzeImages(images, issues);
+    }
+    const schemaResult = await extractSchema({ html });
+    if (schemaResult.success) {
+      const schemas = schemaResult.data;
+      if (!schemas || schemas.length === 0) {
+        issues.push({
+          severity: "warning",
+          category: "schema",
+          code: "MISSING_SCHEMA",
+          message: "No JSON-LD structured data found",
+          impact: "Missing rich snippets in search results. Add Schema.org markup for your content type."
+        });
+      }
+    }
+    const robotsResult = await checkRobots({ url });
+    if (robotsResult.success) {
+      const robots = robotsResult.data;
+      if (!robots.exists) {
+        issues.push({
+          severity: "warning",
+          category: "technical",
+          code: "MISSING_ROBOTS",
+          message: "No robots.txt file found",
+          impact: "Provide crawling instructions to search engines with robots.txt"
+        });
+      }
+    }
+    const sitemapResult = await checkSitemap({ url });
+    if (sitemapResult.success) {
+      const sitemap = sitemapResult.data;
+      if (!sitemap.exists) {
+        issues.push({
+          severity: "warning",
+          category: "technical",
+          code: "MISSING_SITEMAP",
+          message: "No sitemap.xml found",
+          impact: "Sitemap helps search engines discover and index all your pages"
+        });
+      }
+    }
+    if (loadTime > 3e3) {
+      issues.push({
+        severity: loadTime > 5e3 ? "critical" : "warning",
+        category: "performance",
+        code: "SLOW_LOAD_TIME",
+        message: `Page load time is ${(loadTime / 1e3).toFixed(1)}s`,
+        impact: "Slow pages hurt user experience and search rankings. Target <2.5s LCP."
+      });
+    }
+    const score = calculateScore(issues);
+    const result = {
+      url,
+      score,
+      issues,
+      recommendations: generateRecommendations(issues)
+    };
+    return { success: true, data: result };
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Analysis failed"
+    };
+  }
+}
+function analyzeMeta(meta, url, issues) {
+  if (!meta.title) {
     issues.push({
-      code: "GEO_AI_CRAWLERS_BLOCKED",
+      severity: "critical",
+      category: "meta",
+      code: "MISSING_TITLE",
+      message: "Missing title tag",
+      impact: "Title is the most important on-page SEO element. Every page needs a unique title.",
+      fix: {
+        file: "index.html",
+        before: null,
+        after: "<title>Your Page Title - Brand Name</title>"
+      }
+    });
+  } else if (meta.title.length < 30) {
+    issues.push({
+      severity: "warning",
+      category: "meta",
+      code: "TITLE_TOO_SHORT",
+      message: `Title too short (${meta.title.length} chars)`,
+      impact: "Longer titles provide more context. Aim for 50-60 characters.",
+      element: meta.title
+    });
+  } else if (meta.title.length > 60) {
+    issues.push({
+      severity: "warning",
+      category: "meta",
+      code: "TITLE_TOO_LONG",
+      message: `Title too long (${meta.title.length} chars)`,
+      impact: "Titles over 60 characters get truncated in search results.",
+      element: meta.title.substring(0, 60) + "..."
+    });
+  }
+  if (!meta.description) {
+    issues.push({
+      severity: "critical",
+      category: "meta",
+      code: "MISSING_META_DESC",
+      message: "Missing meta description",
+      impact: "Meta description appears in search results and affects click-through rate.",
+      fix: {
+        file: "index.html",
+        before: null,
+        after: '<meta name="description" content="A compelling description of your page in 150-160 characters." />'
+      }
+    });
+  } else if (meta.description.length < 120) {
+    issues.push({
+      severity: "warning",
+      category: "meta",
+      code: "META_DESC_TOO_SHORT",
+      message: `Meta description too short (${meta.description.length} chars)`,
+      impact: "Aim for 150-160 characters for optimal display in search results."
+    });
+  } else if (meta.description.length > 160) {
+    issues.push({
+      severity: "info",
+      category: "meta",
+      code: "META_DESC_TOO_LONG",
+      message: `Meta description may be truncated (${meta.description.length} chars)`,
+      impact: "Descriptions over 160 characters may be cut off in search results."
+    });
+  }
+  if (!meta.canonical) {
+    issues.push({
+      severity: "warning",
+      category: "technical",
+      code: "MISSING_CANONICAL",
+      message: "No canonical URL specified",
+      impact: "Canonical tags prevent duplicate content issues.",
+      fix: {
+        file: "index.html",
+        before: null,
+        after: `<link rel="canonical" href="${url}" />`
+      }
+    });
+  }
+  if (!meta.viewport) {
+    issues.push({
       severity: "critical",
       category: "technical",
-      title: `${aiAccess.blockedCrawlers.length} AI crawlers blocked in robots.txt`,
-      description: `The following AI crawlers are blocked: ${aiAccess.blockedCrawlers.join(", ")}. This prevents your content from appearing in AI search results.`,
-      impact: "Your content will NOT appear in ChatGPT, Perplexity, or Claude responses",
-      howToFix: `Update robots.txt to allow AI crawlers:
-
-User-agent: GPTBot
-Allow: /
-
-User-agent: PerplexityBot
-Allow: /
-
-User-agent: Claude-Web
-Allow: /`,
-      affectedUrls: [url]
+      code: "MISSING_VIEWPORT",
+      message: "Missing viewport meta tag",
+      impact: "Required for mobile-friendly pages. Google uses mobile-first indexing.",
+      fix: {
+        file: "index.html",
+        before: null,
+        after: '<meta name="viewport" content="width=device-width, initial-scale=1" />'
+      }
     });
   }
-  if (aiAccess.jsRenderingRequired && !aiAccess.hasPrerendering) {
+  const missingOG = [];
+  if (!meta.openGraph.title) missingOG.push("og:title");
+  if (!meta.openGraph.description) missingOG.push("og:description");
+  if (!meta.openGraph.image) missingOG.push("og:image");
+  if (missingOG.length > 0) {
     issues.push({
-      code: "GEO_JS_RENDERING_REQUIRED",
+      severity: "warning",
+      category: "social",
+      code: "MISSING_OG_TAGS",
+      message: `Missing Open Graph tags: ${missingOG.join(", ")}`,
+      impact: "Open Graph tags control how your page appears when shared on social media."
+    });
+  }
+  if (!meta.twitter.card) {
+    issues.push({
+      severity: "info",
+      category: "social",
+      code: "MISSING_TWITTER_CARD",
+      message: "Missing Twitter Card meta tags",
+      impact: "Twitter/X cards improve visibility when your content is shared."
+    });
+  }
+}
+function analyzeHeadingStructure(headings, issues) {
+  const h1s = headings.filter((h) => h.level === 1);
+  if (h1s.length === 0) {
+    issues.push({
       severity: "critical",
-      category: "technical",
-      title: "JavaScript rendering required - AI crawlers see blank page",
-      description: "Your site requires JavaScript to render content. Most AI crawlers (GPTBot, PerplexityBot) do not execute JavaScript and will see a blank page.",
-      impact: "Zero visibility in AI search - crawlers cannot access your content",
-      howToFix: "Implement Server-Side Rendering (SSR) or Static Site Generation (SSG). For React: use Next.js. For Vue: use Nuxt. Alternatively, implement a prerendering service.",
-      affectedUrls: [url]
+      category: "content",
+      code: "MISSING_H1",
+      message: "No H1 heading found",
+      impact: "Every page should have exactly one H1 that describes the main content."
     });
-  }
-  if (!structure.hasStructuredData) {
+  } else if (h1s.length > 1) {
     issues.push({
-      code: "GEO_NO_STRUCTURED_DATA",
-      severity: "warning",
-      category: "technical",
-      title: "No JSON-LD structured data found",
-      description: "Structured data helps AI systems understand your content's context, entities, and relationships.",
-      impact: "AI systems may misunderstand or skip your content",
-      howToFix: "Add JSON-LD structured data. At minimum, include Organization, WebPage, and Article/Product schemas.",
-      affectedUrls: [url]
-    });
-  }
-  if (!structure.hasFAQSchema && entity.questionAnswerPairs > 0) {
-    issues.push({
-      code: "GEO_MISSING_FAQ_SCHEMA",
-      severity: "warning",
-      category: "technical",
-      title: "Q&A content without FAQPage schema",
-      description: `Found ${entity.questionAnswerPairs} question-answer pairs but no FAQPage schema. FAQ schema is excellent for AI search visibility.`,
-      impact: "Missing opportunity for featured snippets and AI citations",
-      howToFix: "Add FAQPage schema markup for your Q&A content. This dramatically increases chances of being cited by AI.",
-      affectedUrls: [url]
-    });
-  }
-  if (structure.headingHierarchy === "poor") {
-    issues.push({
-      code: "GEO_POOR_HEADING_STRUCTURE",
       severity: "warning",
       category: "content",
-      title: "Poor heading hierarchy hurts AI understanding",
-      description: "AI systems use heading structure to understand content organization. Your page lacks a clear H1 \u2192 H2 \u2192 H3 hierarchy.",
-      impact: "AI may struggle to extract key topics and relationships",
-      howToFix: "Structure content with one H1 (main topic), multiple H2s (subtopics), and H3s (details). Use question-format headings where appropriate.",
-      affectedUrls: [url]
+      code: "MULTIPLE_H1",
+      message: `Multiple H1 headings found (${h1s.length})`,
+      impact: "Best practice is one H1 per page. Use H2-H6 for subsections.",
+      element: h1s.map((h) => h.text).join(", ")
     });
   }
-  if (!citation.hasCitations && !citation.hasExternalLinks) {
-    issues.push({
-      code: "GEO_NO_CITATIONS",
-      severity: "warning",
-      category: "content",
-      title: "No citations or source references",
-      description: "AI systems prioritize content with verifiable sources and citations. Your page lacks external references.",
-      impact: "Lower trust score in AI ranking - may not be cited as authoritative",
-      howToFix: "Add citations, link to authoritative sources, include statistics with references, and add expert quotes.",
-      affectedUrls: [url]
-    });
+  let prevLevel = 0;
+  for (const h of headings) {
+    if (h.level > prevLevel + 1 && prevLevel > 0) {
+      issues.push({
+        severity: "info",
+        category: "content",
+        code: "SKIPPED_HEADING_LEVEL",
+        message: `Skipped heading level: H${prevLevel} to H${h.level}`,
+        impact: "Maintain proper heading hierarchy for accessibility and SEO."
+      });
+      break;
+    }
+    prevLevel = h.level;
   }
-  if (!citation.hasAuthorInfo) {
-    issues.push({
-      code: "GEO_NO_AUTHOR_INFO",
-      severity: "info",
-      category: "content",
-      title: "Missing author attribution",
-      description: "Author information helps establish E-E-A-T (Experience, Expertise, Authoritativeness, Trustworthiness) for AI systems.",
-      impact: "Lower credibility score in AI ranking algorithms",
-      howToFix: "Add author byline, link to author bio/profile, and consider adding author schema markup.",
-      affectedUrls: [url]
-    });
-  }
-  if (!citation.hasPublishDate || !citation.hasLastModified) {
-    issues.push({
-      code: "GEO_NO_DATES",
-      severity: "info",
-      category: "content",
-      title: "Missing publish/update dates",
-      description: "AI systems consider content freshness. Pages without dates may be considered outdated.",
-      impact: "May be deprioritized for time-sensitive queries",
-      howToFix: 'Add visible publish date and "last updated" date. Include datePublished and dateModified in schema.',
-      affectedUrls: [url]
-    });
-  }
-  if (llmSignals.overallLLMFriendliness < 40) {
-    issues.push({
-      code: "GEO_LOW_LLM_SCORE",
-      severity: "warning",
-      category: "content",
-      title: `Low AI-friendliness score: ${llmSignals.overallLLMFriendliness}/100`,
-      description: "Your content structure and signals are not optimized for AI consumption. AI systems may struggle to extract and cite your content.",
-      impact: "Significantly reduced chances of appearing in AI search results",
-      howToFix: "Improve content structure (clear headings, lists, tables), add citations and statistics, include FAQ sections, and add comprehensive schema markup.",
-      affectedUrls: [url]
-    });
-  }
-  return issues;
 }
-async function analyzeGEO(html, url, robotsTxt) {
-  let aiCrawlerAccess = {
-    robotsTxtAllowsAI: true,
-    blockedCrawlers: [],
-    allowedCrawlers: Object.keys(AI_CRAWLERS),
-    hasPrerendering: false,
-    jsRenderingRequired: false,
-    serverSideRendered: true
-  };
-  if (robotsTxt) {
-    const robotsAnalysis = analyzeRobotsTxtForAI(robotsTxt);
-    aiCrawlerAccess.blockedCrawlers = robotsAnalysis.blocked;
-    aiCrawlerAccess.allowedCrawlers = robotsAnalysis.allowed;
-    aiCrawlerAccess.robotsTxtAllowsAI = robotsAnalysis.blocked.length === 0;
+function analyzeImages(images, issues) {
+  const missingAlt = images.filter((img) => !img.alt);
+  if (missingAlt.length > 0) {
+    issues.push({
+      severity: "warning",
+      category: "accessibility",
+      code: "IMAGES_MISSING_ALT",
+      message: `${missingAlt.length} image(s) missing alt text`,
+      impact: "Alt text is essential for accessibility and helps search engines understand images.",
+      element: missingAlt.slice(0, 3).map((i) => i.src).join(", ")
+    });
   }
-  const renderingMode = detectRenderingMode(html);
-  aiCrawlerAccess.hasPrerendering = renderingMode.hasPrerendering;
-  aiCrawlerAccess.jsRenderingRequired = renderingMode.jsRenderingRequired;
-  aiCrawlerAccess.serverSideRendered = renderingMode.serverSideRendered;
-  const contentStructure = analyzeContentStructure(html);
-  const citationReadiness = analyzeCitationReadiness(html);
-  const entityExtraction = analyzeEntityExtraction(html);
-  const llmSignals = calculateLLMSignals(
-    contentStructure,
-    citationReadiness,
-    entityExtraction,
-    html
-  );
-  const issues = generateGEOIssues(
-    aiCrawlerAccess,
-    contentStructure,
-    citationReadiness,
-    entityExtraction,
-    llmSignals,
-    url
-  );
+  const missingDimensions = images.filter((img) => !img.width || !img.height);
+  if (missingDimensions.length > 0) {
+    issues.push({
+      severity: "info",
+      category: "performance",
+      code: "IMAGES_MISSING_DIMENSIONS",
+      message: `${missingDimensions.length} image(s) missing width/height`,
+      impact: "Specifying dimensions prevents layout shift (CLS)."
+    });
+  }
+}
+function calculateScore(issues) {
+  const weights = {
+    critical: 15,
+    warning: 5,
+    info: 1
+  };
+  let totalDeduction = 0;
+  for (const issue of issues) {
+    totalDeduction += weights[issue.severity];
+  }
+  return Math.max(0, Math.min(100, 100 - totalDeduction));
+}
+function generateRecommendations(issues) {
   const recommendations = [];
-  if (aiCrawlerAccess.blockedCrawlers.length > 0) {
-    recommendations.push("\u{1F6A8} URGENT: Unblock AI crawlers in robots.txt");
+  const criticalCount = issues.filter((i) => i.severity === "critical").length;
+  const warningCount = issues.filter((i) => i.severity === "warning").length;
+  if (criticalCount > 0) {
+    recommendations.push({
+      priority: "high",
+      category: "immediate",
+      message: `Fix ${criticalCount} critical issue(s) first`,
+      impact: "Critical issues directly impact search visibility"
+    });
   }
-  if (aiCrawlerAccess.jsRenderingRequired) {
-    recommendations.push("\u{1F6A8} URGENT: Implement SSR/SSG for AI crawler access");
+  if (issues.some((i) => i.code === "MISSING_SCHEMA")) {
+    recommendations.push({
+      priority: "high",
+      category: "schema",
+      message: "Add JSON-LD structured data",
+      impact: "Enable rich snippets in search results"
+    });
   }
-  if (!contentStructure.hasFAQSchema && entityExtraction.questionAnswerPairs > 0) {
-    recommendations.push("Add FAQPage schema for your Q&A content");
+  if (issues.some((i) => i.code.includes("OG") || i.code.includes("TWITTER"))) {
+    recommendations.push({
+      priority: "medium",
+      category: "social",
+      message: "Complete social media meta tags",
+      impact: "Improve appearance when shared on social platforms"
+    });
   }
-  if (!contentStructure.hasStructuredData) {
-    recommendations.push("Add JSON-LD structured data (Article, Organization)");
+  if (warningCount > 3) {
+    recommendations.push({
+      priority: "medium",
+      category: "optimization",
+      message: `Address ${warningCount} warnings to improve score`,
+      impact: "Each fix improves overall SEO health"
+    });
   }
-  if (citationReadiness.trustSignals.length < 3) {
-    recommendations.push("Add more trust signals: citations, statistics, author info");
-  }
-  if (contentStructure.listsAndTables < 2) {
-    recommendations.push("Add lists and tables - AI loves structured content");
-  }
-  if (!entityExtraction.hasDefinitions) {
-    recommendations.push("Add clear definitions for key terms");
-  }
-  if (entityExtraction.questionAnswerPairs < 3) {
-    recommendations.push("Add FAQ section with common questions");
-  }
-  let score = llmSignals.overallLLMFriendliness;
-  if (aiCrawlerAccess.blockedCrawlers.length > 0) {
-    score -= aiCrawlerAccess.blockedCrawlers.length * 10;
-  }
-  if (aiCrawlerAccess.jsRenderingRequired && !aiCrawlerAccess.hasPrerendering) {
-    score -= 30;
-  }
-  if (contentStructure.hasFAQSchema) score += 10;
-  if (contentStructure.hasArticleSchema) score += 5;
-  if (aiCrawlerAccess.robotsTxtAllowsAI) score += 10;
-  score = Math.max(0, Math.min(100, score));
-  return {
-    score: Math.round(score),
-    aiCrawlerAccess,
-    contentStructure,
-    citationReadiness,
-    entityExtraction,
-    llmSignals,
-    issues,
-    recommendations
-  };
+  return recommendations;
 }
-function generateAIFriendlyRobotsTxt(siteUrl) {
-  const names = (cls) => KNOWN_BOTS.filter((bot) => bot.class === cls).map((bot) => `User-agent: ${bot.name}`).join("\n");
-  return `# robots.txt
-# Generated by RankCLI - https://rankcli.dev
-# Four kinds of bot read a site, and blocking each costs something different; the groups
-# below say which. An Allow in a bot's own group wins over a wildcard Disallow.
-
-User-agent: *
-Allow: /
-Disallow: /api/
-Disallow: /admin/
-Disallow: /_next/static/
-Disallow: /private/
-
-# AI search crawlers: the index each assistant answers from. Disallowing one takes the site
-# out of that assistant's answers.
-${names("ai-search")}
-Allow: /
-
-# Fetchers that read one page because a user asked about it. Disallowing one means the
-# assistant cannot read a page a user pastes.
-${names("user")}
-Allow: /
-
-# Training crawlers: model-training data only. Allowed here; disallowing them costs no
-# search or answer visibility, so change this group to Disallow: / if that is the policy.
-${names("training")}
-Allow: /
-
-# Sitemap
-Sitemap: ${siteUrl}/sitemap.xml
-`;
-}
-var AI_CRAWLERS_INFO = AI_CRAWLERS;
 
 
 
@@ -70522,10 +70654,10 @@ const external_node_fs_namespaceObject = __WEBPACK_EXTERNAL_createRequire(import
 const external_node_path_namespaceObject = __WEBPACK_EXTERNAL_createRequire(import.meta.url)("node:path");
 // EXTERNAL MODULE: ../agent-runtime/dist/chunk-M27NQCWW.mjs
 var chunk_M27NQCWW = __nccwpck_require__(8488);
-// EXTERNAL MODULE: ../agent-runtime/dist/chunk-MYAJGWIH.mjs
-var chunk_MYAJGWIH = __nccwpck_require__(2934);
-// EXTERNAL MODULE: ../agent-runtime/dist/chunk-ZNDXIGWA.mjs
-var chunk_ZNDXIGWA = __nccwpck_require__(4688);
+// EXTERNAL MODULE: ../agent-runtime/dist/chunk-WNCBNHT2.mjs
+var chunk_WNCBNHT2 = __nccwpck_require__(604);
+// EXTERNAL MODULE: ../agent-runtime/dist/chunk-G4AMJXBU.mjs
+var chunk_G4AMJXBU = __nccwpck_require__(2042);
 // EXTERNAL MODULE: ../agent-runtime/dist/chunk-SWTM7CDR.mjs
 var chunk_SWTM7CDR = __nccwpck_require__(3103);
 // EXTERNAL MODULE: ../agent-runtime/dist/chunk-4E4MQOSP.mjs
@@ -90291,10 +90423,10 @@ function analyzeFeaturedSnippet(html, url) {
         code: "FAQ_SCHEMA_MISSING",
         severity: "warning",
         category: "structured-data",
-        title: "FAQ content without FAQPage schema",
-        description: `Found ${qa.qaCount} question-format headings but no FAQPage schema markup.`,
-        impact: "Missing out on FAQ rich results and PAA box opportunities.",
-        howToFix: "Add FAQPage structured data for your Q&A content.",
+        title: "Question headings without FAQPage schema",
+        description: `Found ${qa.qaCount} headings phrased as questions and no FAQPage schema. A question mark is not evidence of a FAQ; this only applies if each heading is followed by its answer.`,
+        impact: "Genuine FAQ content without the markup misses FAQ rich results and People Also Ask placements.",
+        howToFix: "If these headings introduce real question-and-answer content, add FAQPage structured data for those pairs. If they are headings that merely end in a question mark (research questions, section titles), no markup is appropriate: Google restricts FAQPage to genuine FAQ content and misuse risks a manual action.",
         affectedUrls: [url],
         details: { questions: qa.questions.slice(0, 5) }
       });
@@ -91253,7 +91385,8 @@ function analyzeEntropy(html) {
       vocabularyRichness: 0,
       repetitionScore: 1,
       bigramEntropy: 0,
-      qualityIndicator: "poor"
+      qualityIndicator: "poor",
+      measured: false
     };
   }
   const wordFreq = /* @__PURE__ */ new Map();
@@ -91286,6 +91419,7 @@ function analyzeEntropy(html) {
     normalizedEntropy,
     vocabularyRichness,
     repetitionScore,
+    measured: true,
     bigramEntropy,
     qualityIndicator
   };
@@ -91391,7 +91525,7 @@ function analyzeContentScience(html, url, targetKeywords = []) {
     });
   }
   const entropy = analyzeEntropy(html);
-  if (entropy.qualityIndicator === "poor") {
+  if (entropy.measured && entropy.qualityIndicator === "poor") {
     issues.push({
       code: "LOW_CONTENT_ENTROPY",
       severity: "warning",
@@ -91408,7 +91542,7 @@ function analyzeContentScience(html, url, targetKeywords = []) {
       }
     });
   }
-  if (entropy.repetitionScore > 0.7) {
+  if (entropy.measured && entropy.repetitionScore > 0.7) {
     issues.push({
       code: "HIGH_CONTENT_REPETITION",
       severity: "notice",
@@ -92436,10 +92570,13 @@ function analyzeTopicalClusters(html, url) {
       code: "HIGH_ORPHAN_RISK",
       severity: "warning",
       category: "on-page",
-      title: "Page may be an orphan page",
-      description: "This page has very few internal links, making it hard to discover.",
-      impact: "Orphan pages are difficult for search engines to find and may not get indexed.",
-      howToFix: "Ensure this page is linked from navigation, category pages, or related content.",
+      // What this measures is the links on the page, not links to it: on its own it cannot say a
+      // page is an orphan. The site audit drops it for any page another audited page links to
+      // (rankcli #52); ORPHAN_PAGES is the finding about incoming links.
+      title: "Few internal links in the page content",
+      description: "This page links to very few other pages from its content, and no other audited page was seen linking to it.",
+      impact: "Pages with few internal connections are harder for crawlers to reach and pass little context between pages.",
+      howToFix: "Link this page from related pages, and link from it to related content, not only through the navigation.",
       affectedUrls: [url],
       details: {
         contentLinks: contentInternalLinks.length,
@@ -92836,22 +92973,6 @@ function analyzePlatformPresence(html, url) {
       impact: "Cross-platform presence builds brand trust and provides additional discovery channels.",
       howToFix: "Add links to your social media profiles in the header, footer, or contact section.",
       affectedUrls: [url]
-    });
-  }
-  if (!hasHighPriorityPlatforms && detectedPlatforms.length > 0) {
-    issues.push({
-      code: "NO_HIGH_PRIORITY_PLATFORMS",
-      severity: "notice",
-      category: "social",
-      title: "Missing high-priority platform links",
-      description: "No links to YouTube, TikTok, Twitter/X, LinkedIn, or Reddit detected.",
-      impact: "These platforms have the highest reach and impact for SEO diversification.",
-      howToFix: "Prioritize creating presence on YouTube, Twitter/X, and LinkedIn (using RICE framework).",
-      affectedUrls: [url],
-      details: {
-        currentPlatforms: detectedPlatforms,
-        recommendedPlatforms: highPriorityPlatforms
-      }
     });
   }
   if (schemaData.sameAsUrls.length === 0 && socialProfiles.length > 0) {
@@ -93695,34 +93816,6 @@ function analyzeNavBoostSignals(html, url) {
   if (!dwellTimeFactors.hasRelatedContent) {
     recommendations.push("Add related content section to increase session duration");
   }
-  if (clickOptimization.estimatedCTRPotential === "low") {
-    issues.push({
-      code: "LOW_CTR_POTENTIAL",
-      severity: "warning",
-      category: "on-page",
-      title: "Title and meta description have low CTR potential",
-      description: "The title and meta description lack compelling elements that drive clicks.",
-      impact: "NavBoost uses click data as a ranking signal. Higher CTR improves rankings over time.",
-      howToFix: "Add power words (free, best, ultimate), numbers, or current year to increase CTR.",
-      affectedUrls: [url],
-      details: {
-        ctrPotential: clickOptimization.estimatedCTRPotential,
-        titleTruncated: clickOptimization.titleTruncated
-      }
-    });
-  }
-  if (bounceRiskFactors.hasPopupRisk) {
-    issues.push({
-      code: "POPUP_BOUNCE_RISK",
-      severity: "notice",
-      category: "content",
-      title: "Popup/modal detected - potential bounce risk",
-      description: "Popups detected that may cause visitors to leave immediately.",
-      impact: "Intrusive interstitials increase bounce rate and hurt NavBoost signals.",
-      howToFix: "Delay popups by 30+ seconds, or use exit-intent only. Avoid fullscreen overlays.",
-      affectedUrls: [url]
-    });
-  }
   if (dwellTimeFactors.contentDepth === "thin" && dwellTimeFactors.estimatedReadTime < 3) {
     issues.push({
       code: "LOW_DWELL_TIME_CONTENT",
@@ -93770,6 +93863,248 @@ function analyzeNavBoostSignals(html, url) {
 
 // src/audit/checks/entity-seo.ts
 
+
+// src/audit/checks/schema-types.ts
+var LOCAL_BUSINESS_TYPES = /* @__PURE__ */ new Set([
+  "LocalBusiness",
+  "AnimalShelter",
+  "ArchiveOrganization",
+  "ChildCare",
+  "Dentist",
+  "DryCleaningOrLaundry",
+  "EmploymentAgency",
+  "InternetCafe",
+  "Library",
+  "ProfessionalService",
+  "RadioStation",
+  "RealEstateAgent",
+  "RecyclingCenter",
+  "SelfStorage",
+  "ShoppingCenter",
+  "TelevisionStation",
+  "TouristInformationCenter",
+  "TravelAgency",
+  // AutomotiveBusiness
+  "AutomotiveBusiness",
+  "AutoBodyShop",
+  "AutoDealer",
+  "AutoPartsStore",
+  "AutoRental",
+  "AutoRepair",
+  "AutoWash",
+  "GasStation",
+  "MotorcycleDealer",
+  "MotorcycleRepair",
+  // EmergencyService
+  "EmergencyService",
+  "FireStation",
+  "Hospital",
+  "PoliceStation",
+  // EntertainmentBusiness
+  "EntertainmentBusiness",
+  "AdultEntertainment",
+  "AmusementPark",
+  "ArtGallery",
+  "Casino",
+  "ComedyClub",
+  "MovieTheater",
+  "NightClub",
+  // FinancialService
+  "FinancialService",
+  "AccountingService",
+  "AutomatedTeller",
+  "BankOrCreditUnion",
+  "InsuranceAgency",
+  // FoodEstablishment
+  "FoodEstablishment",
+  "Bakery",
+  "BarOrPub",
+  "Brewery",
+  "CafeOrCoffeeShop",
+  "Distillery",
+  "FastFoodRestaurant",
+  "IceCreamShop",
+  "Restaurant",
+  "Winery",
+  // GovernmentOffice
+  "GovernmentOffice",
+  "PostOffice",
+  // HealthAndBeautyBusiness
+  "HealthAndBeautyBusiness",
+  "BeautySalon",
+  "DaySpa",
+  "HairSalon",
+  "HealthClub",
+  "NailSalon",
+  "TattooParlor",
+  // HomeAndConstructionBusiness
+  "HomeAndConstructionBusiness",
+  "Electrician",
+  "GeneralContractor",
+  "HVACBusiness",
+  "HousePainter",
+  "Locksmith",
+  "MovingCompany",
+  "Plumber",
+  "RoofingContractor",
+  // LegalService
+  "LegalService",
+  "Attorney",
+  "Notary",
+  // LodgingBusiness
+  "LodgingBusiness",
+  "BedAndBreakfast",
+  "Campground",
+  "Hostel",
+  "Hotel",
+  "Motel",
+  "Resort",
+  "VacationRental",
+  // MedicalBusiness
+  "MedicalBusiness",
+  "CommunityHealth",
+  "Dermatology",
+  "DietNutrition",
+  "Emergency",
+  "Geriatric",
+  "Gynecologic",
+  "MedicalClinic",
+  "Midwifery",
+  "Nursing",
+  "Obstetric",
+  "Oncologic",
+  "Optician",
+  "Optometric",
+  "Otolaryngologic",
+  "Pediatric",
+  "Pharmacy",
+  "Physician",
+  "Physiotherapy",
+  "PlasticSurgery",
+  "Podiatric",
+  "PrimaryCare",
+  "Psychiatric",
+  "PublicHealth",
+  // SportsActivityLocation
+  "SportsActivityLocation",
+  "BowlingAlley",
+  "ExerciseGym",
+  "GolfCourse",
+  "PublicSwimmingPool",
+  "SkiResort",
+  "SportsClub",
+  "StadiumOrArena",
+  "TennisComplex",
+  // Store
+  "Store",
+  "BikeStore",
+  "BookStore",
+  "ClothingStore",
+  "ComputerStore",
+  "ConvenienceStore",
+  "DepartmentStore",
+  "ElectronicsStore",
+  "Florist",
+  "FurnitureStore",
+  "GardenStore",
+  "GroceryStore",
+  "HardwareStore",
+  "HobbyShop",
+  "HomeGoodsStore",
+  "JewelryStore",
+  "LiquorStore",
+  "MensClothingStore",
+  "MobilePhoneStore",
+  "MovieRentalStore",
+  "MusicStore",
+  "OfficeEquipmentStore",
+  "OutletStore",
+  "PawnShop",
+  "PetStore",
+  "ShoeStore",
+  "SportingGoodsStore",
+  "TireShop",
+  "ToyStore",
+  "WholesaleStore"
+]);
+var ORGANIZATION_TYPES = /* @__PURE__ */ new Set([
+  "Organization",
+  "Airline",
+  "Consortium",
+  "Cooperative",
+  "Corporation",
+  "FundingScheme",
+  "GovernmentOrganization",
+  "LibrarySystem",
+  "NGO",
+  "NewsMediaOrganization",
+  "PoliticalParty",
+  "ResearchOrganization",
+  "SearchRescueOrganization",
+  "WorkersUnion",
+  "OnlineBusiness",
+  "OnlineStore",
+  "EducationalOrganization",
+  "CollegeOrUniversity",
+  "ElementarySchool",
+  "HighSchool",
+  "MiddleSchool",
+  "Preschool",
+  "School",
+  "MedicalOrganization",
+  "DiagnosticLab",
+  "MedicalClinic",
+  "Pharmacy",
+  "Physician",
+  "VeterinaryCare",
+  "PerformingGroup",
+  "DanceGroup",
+  "MusicGroup",
+  "TheaterGroup",
+  "Project",
+  "FundingAgency",
+  "ResearchProject",
+  "SportsOrganization",
+  "SportsTeam",
+  ...LOCAL_BUSINESS_TYPES
+]);
+function schemaTypes(node) {
+  if (!node || typeof node !== "object") return [];
+  const type = node["@type"];
+  const list2 = Array.isArray(type) ? type : type === void 0 ? [] : [type];
+  return list2.filter((t) => typeof t === "string").map((t) => t.replace(/^https?:\/\/schema\.org\//i, "").replace(/^schema:/i, ""));
+}
+var isOrganizationType = (type) => ORGANIZATION_TYPES.has(type);
+var isLocalBusinessType = (type) => LOCAL_BUSINESS_TYPES.has(type);
+function allSchemaNodes(data) {
+  const out = [];
+  const seen = /* @__PURE__ */ new Set();
+  const visit = (value, depth) => {
+    if (!value || typeof value !== "object" || seen.has(value) || depth > 12) return;
+    seen.add(value);
+    if (Array.isArray(value)) {
+      for (const item of value) visit(item, depth + 1);
+      return;
+    }
+    out.push(value);
+    for (const child of Object.values(value)) visit(child, depth + 1);
+  };
+  visit(data, 0);
+  return out;
+}
+var ENTITY_REFERENCE_PROPERTIES = ["publisher", "provider", "author", "creator", "brand", "manufacturer", "organizer", "seller", "copyrightHolder", "parentOrganization", "worksFor"];
+function referencesEntityById(node) {
+  return ENTITY_REFERENCE_PROPERTIES.some((prop) => {
+    const value = node[prop];
+    const refs = Array.isArray(value) ? value : [value];
+    return refs.some(
+      (ref) => !!ref && typeof ref === "object" && typeof ref["@id"] === "string" && schemaTypes(ref).length === 0
+    );
+  });
+}
+
+// src/audit/checks/entity-seo.ts
+var PRODUCT_TYPES = /* @__PURE__ */ new Set(["Product", "SoftwareApplication", "WebApplication", "MobileApplication"]);
 function extractEntitySignals($, html) {
   let hasOrganizationSchema = false;
   let hasPersonSchema = false;
@@ -93777,21 +94112,25 @@ function extractEntitySignals($, html) {
   let hasSameAsReferences = false;
   let hasMainEntityOfPage = false;
   let hasAboutReference = false;
+  let hasEntityReference = false;
   const sameAsUrls = [];
   $('script[type="application/ld+json"]').each((_, el) => {
     try {
       const content = $(el).html() || "";
       const data = JSON.parse(content);
-      const processSchema = (schema) => {
-        const type = schema["@type"];
-        if (type === "Organization" || type === "Corporation" || type === "LocalBusiness") {
+      for (const schema of allSchemaNodes(data)) {
+        const types = schemaTypes(schema);
+        if (types.some(isOrganizationType)) {
           hasOrganizationSchema = true;
         }
-        if (type === "Person") {
+        if (types.includes("Person")) {
           hasPersonSchema = true;
         }
-        if (type === "Product" || type === "SoftwareApplication") {
+        if (types.some((t) => PRODUCT_TYPES.has(t))) {
           hasProductSchema = true;
+        }
+        if (referencesEntityById(schema)) {
+          hasEntityReference = true;
         }
         if (schema.sameAs) {
           hasSameAsReferences = true;
@@ -93807,13 +94146,6 @@ function extractEntitySignals($, html) {
         if (schema.about) {
           hasAboutReference = true;
         }
-      };
-      if (Array.isArray(data)) {
-        data.forEach((item) => processSchema(item));
-      } else if (data["@graph"]) {
-        data["@graph"].forEach(processSchema);
-      } else {
-        processSchema(data);
       }
     } catch {
     }
@@ -93825,7 +94157,8 @@ function extractEntitySignals($, html) {
     hasSameAsReferences,
     sameAsUrls,
     hasMainEntityOfPage,
-    hasAboutReference
+    hasAboutReference,
+    hasEntityReference
   };
 }
 function analyzeEntityClarity($, html) {
@@ -93940,7 +94273,7 @@ function analyzeEntitySEO(html, url) {
   if (!entitySignals.hasMainEntityOfPage) {
     recommendations.push("Specify mainEntityOfPage in schema to clarify what the page is about");
   }
-  if (!entitySignals.hasOrganizationSchema && !entitySignals.hasPersonSchema && !entitySignals.hasProductSchema) {
+  if (!entitySignals.hasOrganizationSchema && !entitySignals.hasPersonSchema && !entitySignals.hasProductSchema && !entitySignals.hasEntityReference) {
     issues.push({
       code: "NO_ENTITY_SCHEMA",
       severity: "warning",
@@ -94011,7 +94344,7 @@ function analyzeEntitySEO(html, url) {
 // src/audit/checks/freshness-signals.ts
 
 function extractDateSignals($, html) {
-  const now = /* @__PURE__ */ new Date();
+  const now2 = /* @__PURE__ */ new Date();
   let schemaDatePublished = null;
   let schemaDateModified = null;
   let hasSchemaDatePublished = false;
@@ -94063,7 +94396,7 @@ function extractDateSignals($, html) {
   if (publishedDate) {
     try {
       const date = new Date(publishedDate);
-      daysSincePublished = Math.floor((now.getTime() - date.getTime()) / (1e3 * 60 * 60 * 24));
+      daysSincePublished = Math.floor((now2.getTime() - date.getTime()) / (1e3 * 60 * 60 * 24));
     } catch {
     }
   }
@@ -94071,7 +94404,7 @@ function extractDateSignals($, html) {
   if (modifiedDate) {
     try {
       const date = new Date(modifiedDate);
-      daysSinceModified = Math.floor((now.getTime() - date.getTime()) / (1e3 * 60 * 60 * 24));
+      daysSinceModified = Math.floor((now2.getTime() - date.getTime()) / (1e3 * 60 * 60 * 24));
     } catch {
     }
   }
@@ -94270,26 +94603,6 @@ function analyzeFreshnessSignals(html, url) {
       impact: "Readers and assistants both judge freshness from a visible date; cited pages are 25.7 percent newer than organic results (Ahrefs).",
       howToFix: "Display publish date and last updated date on the page.",
       affectedUrls: [url]
-    });
-  }
-  if (aiCitationOptimization.aiCitationReadiness === "low" && qdfRelevance.isLikelyQDFTopic) {
-    issues.push({
-      code: "LOW_AI_CITATION_READINESS",
-      severity: "notice",
-      category: "content",
-      title: "Low AI citation readiness for fresh content",
-      description: "This page lacks freshness signals that AI assistants prioritize.",
-      impact: "AI assistants cite content 25.7% fresher than organic results. Missing signals reduce citation odds.",
-      howToFix: "Add dateModified schema, visible update date, and current year mentions.",
-      affectedUrls: [url],
-      details: {
-        aiCitationReadiness: aiCitationOptimization.aiCitationReadiness,
-        missingSignals: [
-          !dateSignals.hasSchemaDateModified && "dateModified schema",
-          !freshnessIndicators.hasUpdateNotice && "visible update notice",
-          !freshnessIndicators.hasCurrentYearMention && "current year mention"
-        ].filter(Boolean)
-      }
     });
   }
   return {
@@ -95144,42 +95457,11 @@ function analyzeBrandMentionOptimization(html, url) {
   if (hasSocialLinks) brandScore += 3;
   if (hasReviewLinks) brandScore += 5;
   brandScore = Math.min(100, Math.max(0, brandScore));
-  if (!hasUSP) {
-    issues.push({
-      code: "AI_NO_USP",
-      severity: "notice",
-      category: "ai-readiness",
-      title: "No unique selling proposition (USP) detected",
-      description: "AI needs clear differentiators to recommend your brand over competitors. No USP patterns found.",
-      impact: "AI may not distinguish your brand from competitors when making recommendations.",
-      howToFix: 'Add clear differentiators: "The only...", "Unlike competitors...", "Guaranteed...", specific numbers (e.g., "50% faster").',
-      affectedUrls: [url]
-    });
-  }
   const missingTopics = [];
   if (!hasPricingInfo) missingTopics.push("pricing");
   if (!hasFAQSection) missingTopics.push("FAQ");
   if (!hasTestimonials) missingTopics.push("testimonials/reviews");
   if (!hasProofPoints) missingTopics.push("proof points/case studies");
-  if (!hasReviewLinks && !hasTestimonials) {
-    issues.push({
-      code: "AI_NO_REVIEW_INTEGRATION",
-      severity: "notice",
-      category: "ai-readiness",
-      title: "No review platform integration",
-      description: "No links to review platforms or testimonial sections found. AI uses review signals from multiple platforms for trust.",
-      impact: "Missing review diversity signals that AI uses for brand trust assessment.",
-      howToFix: "Link to your profiles on relevant review platforms (G2, Capterra, Trustpilot, etc.) and display testimonials with attribution.",
-      affectedUrls: [url],
-      details: {
-        relevantPlatforms: [
-          "B2B SaaS: G2, Capterra, TrustRadius",
-          "Local: Google Business, Yelp, BBB",
-          "Professional: Clutch, UpCity"
-        ]
-      }
-    });
-  }
   return {
     issues,
     data: {
@@ -95610,38 +95892,6 @@ function analyzeReviewEcosystem(html, url) {
   if (hasAwards) reviewEcosystemScore += 2;
   if (hasMediaMentions) reviewEcosystemScore += 2;
   reviewEcosystemScore = Math.min(100, Math.max(0, reviewEcosystemScore));
-  if (linkedPlatforms.length === 0 && embeddedPlatforms.length === 0) {
-    issues.push({
-      code: "AI_NO_REVIEW_PLATFORMS",
-      severity: "warning",
-      category: "ai-readiness",
-      title: "No review platform integration",
-      description: "No links or embeds from review platforms detected. AI uses review signals from multiple platforms to assess brand trust.",
-      impact: "Missing review diversity signals that AI uses when recommending brands.",
-      howToFix: "Link to your profiles on 2-3 relevant review platforms. Consider embedding review widgets for social proof.",
-      affectedUrls: [url],
-      details: {
-        suggestedPlatforms: {
-          "All businesses": ["Google Business", "Trustpilot", "BBB"],
-          "SaaS/Software": ["G2", "Capterra", "Product Hunt"],
-          "Professional services": ["Clutch", "UpCity"],
-          "Local services": ["Angi", "HomeAdvisor", "Yelp"]
-        }
-      }
-    });
-  }
-  if (testimonialCount === 0) {
-    issues.push({
-      code: "AI_NO_TESTIMONIALS",
-      severity: "notice",
-      category: "ai-readiness",
-      title: "No testimonials or reviews on page",
-      description: "No customer testimonials found on the page. AI looks for social proof when evaluating brand trustworthiness.",
-      impact: "Missing on-page social proof that strengthens brand authority.",
-      howToFix: "Add customer testimonials with: name attribution, company/title, and optionally photos. Use blockquote elements for semantic markup.",
-      affectedUrls: [url]
-    });
-  }
   if (testimonialCount > 0 && !hasAttribution) {
     issues.push({
       code: "AI_UNATTRIBUTED_TESTIMONIALS",
@@ -95670,24 +95920,6 @@ function analyzeReviewEcosystem(html, url) {
       impact: "Missing rich snippet opportunity and AI-readable review data.",
       howToFix: "Add AggregateRating schema with ratingValue, ratingCount, and bestRating. This enables star ratings in search results.",
       affectedUrls: [url]
-    });
-  }
-  if (reviewEcosystemScore < 40) {
-    issues.push({
-      code: "AI_WEAK_REVIEW_ECOSYSTEM",
-      severity: "warning",
-      category: "ai-readiness",
-      title: "Weak review ecosystem integration",
-      description: `Review ecosystem score: ${reviewEcosystemScore}/100. AI uses review diversity across platforms to assess brand trust.`,
-      impact: "Low review presence may result in AI recommending better-reviewed competitors.",
-      howToFix: "Build review diversity: 1) Link to review platforms, 2) Add testimonials with attribution, 3) Implement review schema, 4) Display trust badges.",
-      affectedUrls: [url],
-      details: {
-        reviewEcosystemScore,
-        linkedPlatforms,
-        testimonialCount,
-        hasAggregateRating
-      }
     });
   }
   return {
@@ -96269,13 +96501,13 @@ var LASTMOD_PATTERN = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}
 function validateLastmodValues(content) {
   const matches = content.match(/<lastmod>([^<]*)<\/lastmod>/g) || [];
   let invalidCount = 0;
-  const now = Date.now();
+  const now2 = Date.now();
   const days = /* @__PURE__ */ new Set();
   let sample;
   for (const match of matches) {
     const value = match.replace(/<\/?lastmod>/g, "").trim();
     const parsed = LASTMOD_PATTERN.test(value) ? new Date(value) : null;
-    if (!parsed || isNaN(parsed.getTime()) || parsed.getTime() > now) {
+    if (!parsed || isNaN(parsed.getTime()) || parsed.getTime() > now2) {
       invalidCount++;
     }
     days.add(value.slice(0, 10));
@@ -96294,7 +96526,7 @@ async function checkRobotsTxt(baseUrl) {
     });
     if (response.status >= 500 || response.status === 429) {
       issues.push({
-        ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.ROBOTS_TXT_SERVER_ERROR,
+        ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.ROBOTS_TXT_SERVER_ERROR,
         affectedUrls: [url],
         details: { status: response.status }
       });
@@ -96305,7 +96537,7 @@ async function checkRobotsTxt(baseUrl) {
     }
     if (response.status >= 400) {
       issues.push({
-        ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.ROBOTS_TXT_MISSING,
+        ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.ROBOTS_TXT_MISSING,
         affectedUrls: [url],
         ...response.status !== 404 && { details: { status: response.status } }
       });
@@ -96317,7 +96549,7 @@ async function checkRobotsTxt(baseUrl) {
     const content = response.data;
     if ((0,chunk_SWTM7CDR/* looksLikeHtmlFallback */.Bp)(content, response.headers?.["content-type"])) {
       issues.push({
-        ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.ROBOTS_TXT_MISSING,
+        ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.ROBOTS_TXT_MISSING,
         affectedUrls: [url],
         details: { servedHtml: true }
       });
@@ -96340,7 +96572,7 @@ async function checkRobotsTxt(baseUrl) {
     }
     if (blocksAll) {
       issues.push({
-        ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.ROBOTS_TXT_BLOCKS_ALL,
+        ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.ROBOTS_TXT_BLOCKS_ALL,
         affectedUrls: [url]
       });
     }
@@ -96364,7 +96596,7 @@ async function checkRobotsTxt(baseUrl) {
     };
   } catch (error) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.ROBOTS_TXT_MISSING,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.ROBOTS_TXT_MISSING,
       affectedUrls: [url],
       details: { error: error instanceof Error ? error.message : "Unknown error" }
     });
@@ -96378,7 +96610,9 @@ async function checkSitemap2(baseUrl, robotsData) {
   const issues = [];
   const sitemapUrls = robotsData.sitemapUrls.length > 0 ? robotsData.sitemapUrls.slice(0, 3) : [
     new URL("/sitemap.xml", baseUrl).href,
-    new URL("/sitemap_index.xml", baseUrl).href
+    new URL("/sitemap_index.xml", baseUrl).href,
+    // What @astrojs/sitemap writes; page discovery already tries it (rankcli #64).
+    new URL("/sitemap-index.xml", baseUrl).href
   ];
   for (const sitemapUrl of sitemapUrls) {
     try {
@@ -96392,25 +96626,25 @@ async function checkSitemap2(baseUrl, robotsData) {
         const urlCount = urlMatches ? urlMatches.length : 0;
         if (!robotsData.hasSitemap) {
           issues.push({
-            ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.SITEMAP_NOT_IN_ROBOTS,
+            ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.SITEMAP_NOT_IN_ROBOTS,
             affectedUrls: [sitemapUrl]
           });
         }
         const { count: lastmodCount, invalidCount: invalidLastmodCount, uniform: uniformLastmod, sample } = validateLastmodValues(content);
         if (lastmodCount === 0) {
           issues.push({
-            ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.SITEMAP_LASTMOD_MISSING,
+            ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.SITEMAP_LASTMOD_MISSING,
             affectedUrls: [sitemapUrl]
           });
         } else if (invalidLastmodCount > 0) {
           issues.push({
-            ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.SITEMAP_LASTMOD_INVALID,
+            ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.SITEMAP_LASTMOD_INVALID,
             affectedUrls: [sitemapUrl],
             details: { invalidCount: invalidLastmodCount, totalCount: lastmodCount }
           });
         } else if (uniformLastmod) {
           issues.push({
-            ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.SITEMAP_LASTMOD_UNIFORM,
+            ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.SITEMAP_LASTMOD_UNIFORM,
             affectedUrls: [sitemapUrl],
             details: { lastmod: sample, urlCount: lastmodCount }
           });
@@ -96424,7 +96658,7 @@ async function checkSitemap2(baseUrl, robotsData) {
     }
   }
   issues.push({
-    ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.SITEMAP_MISSING,
+    ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.SITEMAP_MISSING,
     affectedUrls: [new URL("/sitemap.xml", baseUrl).href]
   });
   return {
@@ -96450,7 +96684,7 @@ async function checkRedirects(url) {
         const nextUrl = new URL(location, currentUrl).href;
         if (chain.includes(nextUrl)) {
           issues.push({
-            ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.REDIRECT_LOOP,
+            ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.REDIRECT_LOOP,
             affectedUrls: chain,
             details: { chain, loopTo: nextUrl }
           });
@@ -96468,7 +96702,7 @@ async function checkRedirects(url) {
   }
   if (chain.length > 2) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.REDIRECT_CHAIN,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.REDIRECT_CHAIN,
       affectedUrls: chain,
       details: { chain, hops: chain.length - 1 }
     });
@@ -96488,6 +96722,47 @@ async function runCrawlabilityChecks(baseUrl) {
 
 // src/audit/checks/on-page.ts
 
+
+// src/audit/checks/placeholder-metadata.ts
+var NEXT = {
+  source: "create-next-app",
+  howToFix: "This is the default from create-next-app's app/layout.tsx. A page that shows it sets its real title in a client component (document.title or a useEffect), which crawlers that read the server HTML never see. Export the metadata from the page or layout instead: `export const metadata: Metadata = { title: '...', description: '...' }`, or `export async function generateMetadata({ params })` for dynamic pages."
+};
+var VITE = {
+  source: "the Vite starter template",
+  howToFix: "This is the <title> from the Vite template's index.html. Replace it in index.html with the site's own title and add a meta description there, then give each route its own title in the server HTML by prerendering (vite-plugin-prerender, Vike) rather than setting document.title in the browser."
+};
+var CRA = {
+  source: "create-react-app",
+  howToFix: "This is create-react-app's default from public/index.html. Replace the <title> and the meta description there, and prerender per-route titles (react-snap or a move to a framework that renders on the server) so crawlers see each page's own."
+};
+var LOVABLE = {
+  source: "the Lovable project template",
+  howToFix: `This is the description Lovable writes into a new project's index.html. Replace the <title>, the meta description, the author meta and the og:title/og:description/og:image tags in index.html (or ask Lovable to: "set the site title, description and social tags in index.html to ...").`
+};
+var TITLES = {
+  "create next app": NEXT,
+  "vite + react + ts": VITE,
+  "vite + react": VITE,
+  "vite + vue": VITE,
+  "vite + vue + ts": VITE,
+  "vite app": VITE,
+  "react app": CRA
+};
+var DESCRIPTIONS = {
+  "generated by create next app": NEXT,
+  "lovable generated project": LOVABLE,
+  "web site created using create-react-app": CRA
+};
+var norm = (value) => (value || "").replace(/\s+/g, " ").trim().toLowerCase();
+function placeholderTitle(title) {
+  return TITLES[norm(title)] ?? null;
+}
+function placeholderDescription(description) {
+  return DESCRIPTIONS[norm(description)] ?? null;
+}
+
+// src/audit/checks/on-page.ts
 var PREVIEW_HOST_SUFFIXES = [".vercel.app", ".netlify.app", ".pages.dev"];
 function isPreviewDeploymentHost(hostname) {
   const host = hostname.toLowerCase();
@@ -96528,6 +96803,14 @@ function readRobotsDirectives(html, headers) {
   const headerNoindex = xRobotsTagHasNoindex(xRobotsTag);
   return { metaValues, metaNoindex, xRobotsTag, headerNoindex, hasNoindex: metaNoindex || headerNoindex };
 }
+var ACCOUNT_PATH = /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?(log-?in|sign-?in|sign-?up|register|logout|sign-?out|account|my-account|dashboard|settings|profile|reset-password|forgot-password|password-reset|auth|cart|checkout)(?:\/|$)/i;
+function isAccountPath(url) {
+  try {
+    return ACCOUNT_PATH.test(new URL(url).pathname);
+  } catch {
+    return false;
+  }
+}
 function pageHasNoindex(html, headers) {
   return readRobotsDirectives(html, headers).hasNoindex;
 }
@@ -96544,7 +96827,14 @@ function analyzeOnPage(html, url, headers, options = {}) {
   const $ = esm/* load */.Hh(html);
   const title = $("title").text().trim();
   const description = $('meta[name="description"]').attr("content")?.trim();
-  const canonical = $('link[rel="canonical"]').attr("href");
+  const canonicalUrls = [];
+  $("link[rel]").each((_, el) => {
+    const relTokens = ($(el).attr("rel") || "").toLowerCase().split(/\s+/);
+    if (relTokens.includes("canonical")) {
+      canonicalUrls.push(($(el).attr("href") || "").trim());
+    }
+  });
+  const canonical = canonicalUrls[0] || void 0;
   const metaRobots = $('meta[name="robots"]').attr("content");
   const { metaValues: robotsMetaValues, metaNoindex, xRobotsTag: headerLookup, headerNoindex, hasNoindex } = readRobotsDirectives(html, headers);
   const h1s = [];
@@ -96567,6 +96857,7 @@ function analyzeOnPage(html, url, headers, options = {}) {
     description,
     descriptionLength: description?.length || 0,
     canonical,
+    canonicalUrls,
     h1s,
     headings,
     wordCount,
@@ -96577,19 +96868,28 @@ function analyzeOnPage(html, url, headers, options = {}) {
   };
   if (!title) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.TITLE_MISSING,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.TITLE_MISSING,
       affectedUrls: [url]
+    });
+  } else if (placeholderTitle(title)) {
+    const placeholder = placeholderTitle(title);
+    issues.push({
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.TITLE_PLACEHOLDER,
+      description: `The title is "${title}", the placeholder from ${placeholder.source}.`,
+      howToFix: placeholder.howToFix,
+      affectedUrls: [url],
+      details: { title, source: placeholder.source }
     });
   } else {
     if (title.length < 30) {
       issues.push({
-        ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.TITLE_TOO_SHORT,
+        ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.TITLE_TOO_SHORT,
         affectedUrls: [url],
         details: { title, length: title.length }
       });
     } else if (title.length > 60) {
       issues.push({
-        ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.TITLE_TOO_LONG,
+        ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.TITLE_TOO_LONG,
         affectedUrls: [url],
         details: { title, length: title.length }
       });
@@ -96597,19 +96897,29 @@ function analyzeOnPage(html, url, headers, options = {}) {
   }
   if (!description) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.META_DESC_MISSING,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.META_DESC_MISSING,
       affectedUrls: [url]
+    });
+  } else if (placeholderDescription(description)) {
+    const placeholder = placeholderDescription(description);
+    const author = $('meta[name="author"]').attr("content")?.trim();
+    issues.push({
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.META_DESC_PLACEHOLDER,
+      description: `The meta description is "${description}", the placeholder from ${placeholder.source}${author ? ` (author meta: "${author}")` : ""}.`,
+      howToFix: placeholder.howToFix,
+      affectedUrls: [url],
+      details: { description, source: placeholder.source, ...author ? { author } : {} }
     });
   } else {
     if (description.length < 120) {
       issues.push({
-        ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.META_DESC_TOO_SHORT,
+        ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.META_DESC_TOO_SHORT,
         affectedUrls: [url],
         details: { description, length: description.length }
       });
     } else if (description.length > 160) {
       issues.push({
-        ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.META_DESC_TOO_LONG,
+        ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.META_DESC_TOO_LONG,
         affectedUrls: [url],
         details: { description, length: description.length }
       });
@@ -96617,33 +96927,44 @@ function analyzeOnPage(html, url, headers, options = {}) {
   }
   if (!canonical) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.CANONICAL_MISSING,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.CANONICAL_MISSING,
       affectedUrls: [url]
     });
   }
-  const canonicalCount = $('link[rel="canonical"]').length;
-  if (canonicalCount > 1) {
+  if (canonical && !/^(https?:)?\/\//i.test(canonical)) {
+    const astro = /\/_astro\/|<astro-island|data-astro-cid|name=["']?generator["']?[^>]*content=["']?Astro/i.test(html);
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.MULTIPLE_CANONICALS,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.CANONICAL_RELATIVE,
+      ...astro && {
+        howToFix: "Set `site` in astro.config.mjs (export default defineConfig({ site: 'https://example.com' })) and build the canonical from it: new URL(Astro.url.pathname, Astro.site). Without `site`, Astro.site is undefined, canonicals and og:url come out relative, and @astrojs/sitemap writes no sitemap."
+      },
       affectedUrls: [url],
-      details: { count: canonicalCount }
+      details: { canonical, framework: astro ? "astro" : void 0 }
+    });
+  }
+  if (canonicalUrls.length > 1) {
+    issues.push({
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.MULTIPLE_CANONICALS,
+      description: `Found ${canonicalUrls.length} <link rel="canonical"> tags in document order (${canonicalUrls.map((c) => c || "(empty)").join(", ")}). Search engines may ignore all canonical hints when more than one is declared.`,
+      affectedUrls: [url],
+      details: { count: canonicalUrls.length, canonicals: canonicalUrls }
     });
   }
   if (h1s.length === 0) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.H1_MISSING,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.H1_MISSING,
       affectedUrls: [url]
     });
   } else if (h1s.length > 1) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.H1_MULTIPLE,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.H1_MULTIPLE,
       affectedUrls: [url],
       details: { h1s, count: h1s.length }
     });
   }
   if (h1s.length === 1 && title && h1s[0].toLowerCase() === title.toLowerCase()) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.H1_DUPLICATE_OF_TITLE,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.H1_DUPLICATE_OF_TITLE,
       affectedUrls: [url],
       details: { h1: h1s[0], title }
     });
@@ -96665,7 +96986,7 @@ function analyzeOnPage(html, url, headers, options = {}) {
   for (const heading of headings) {
     if (heading.level > previousLevel + 1 && previousLevel > 0) {
       issues.push({
-        ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.HEADING_SKIP,
+        ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.HEADING_SKIP,
         affectedUrls: [url],
         details: { from: previousLevel, to: heading.level }
       });
@@ -96675,23 +96996,29 @@ function analyzeOnPage(html, url, headers, options = {}) {
   }
   if (wordCount < 300) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.THIN_CONTENT,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.THIN_CONTENT,
       affectedUrls: [url],
       details: { wordCount }
     });
   }
   if (textToHtmlRatio < 10) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.LOW_TEXT_HTML_RATIO,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.LOW_TEXT_HTML_RATIO,
       affectedUrls: [url],
       details: { ratio: textToHtmlRatio.toFixed(1) + "%" }
     });
   }
   const root = options.auditRoot ?? isSiteRoot(url);
+  const accountPage = !root && isAccountPath(url);
   if (metaNoindex) {
+    const wordpress = /\/wp-content\/|\/wp-includes\/|\/wp-json\/|name=["']?generator["']?[^>]*content=["']?WordPress/i.test(html);
+    const discouraged = wordpress && robotsMetaValues.some((v) => /^\s*noindex\s*,\s*nofollow\s*$/i.test(v));
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.NOINDEX_TAG,
-      severity: root ? "error" : "warning",
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.NOINDEX_TAG,
+      ...discouraged && {
+        howToFix: 'In WordPress, open Settings > Reading and untick "Discourage search engines from indexing this site" (Search engine visibility), then save. That setting adds this noindex, nofollow to every page; it is often left on after a site moves from staging.'
+      },
+      severity: root ? "error" : accountPage ? "notice" : "warning",
       affectedUrls: [url],
       details: { metaRobots: robotsMetaValues.join(", "), siteRoot: root }
     });
@@ -96703,10 +97030,10 @@ function analyzeOnPage(html, url, headers, options = {}) {
     } catch {
     }
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.NOINDEX_HEADER,
-      severity: preview ? "notice" : root ? "error" : "warning",
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.NOINDEX_HEADER,
+      severity: preview || accountPage ? "notice" : root ? "error" : "warning",
       ...preview && {
-        description: `${chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.NOINDEX_HEADER.description} This host is a preview-deployment domain (Vercel, Netlify or Cloudflare Pages), which adds this header to non-production deployments automatically - your production domain won't send it.`
+        description: `${chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.NOINDEX_HEADER.description} This host is a preview-deployment domain (Vercel, Netlify or Cloudflare Pages), which adds this header to non-production deployments automatically - your production domain won't send it.`
       },
       affectedUrls: [url],
       details: { xRobotsTag: headerLookup, siteRoot: root, previewHost: preview }
@@ -96717,6 +97044,22 @@ function analyzeOnPage(html, url, headers, options = {}) {
 
 // src/audit/checks/links.ts
 
+var INDETERMINATE = /* @__PURE__ */ new Set([401, 403, 405, 429, 999]);
+var BROWSER_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36";
+async function isDefinitelyBroken(href) {
+  const head = await (0,chunk_SWTM7CDR/* httpHead */.PW)(href, { timeout: 5e3, maxRedirects: 5, validateStatus: () => true });
+  if (head.status < 400) return false;
+  if (!INDETERMINATE.has(head.status)) return true;
+  const get = await (0,chunk_SWTM7CDR/* httpGet */.lx)(href, {
+    timeout: 5e3,
+    maxRedirects: 5,
+    validateStatus: () => true,
+    maxBytes: 2048,
+    headers: { "User-Agent": BROWSER_UA, Accept: "text/html,*/*;q=0.8", Range: "bytes=0-1023" }
+  });
+  if (get.status < 400) return false;
+  return !INDETERMINATE.has(get.status);
+}
 async function analyzeLinks(html, baseUrl, checkBroken = false) {
   const issues = [];
   const $ = esm/* load */.Hh(html);
@@ -96731,7 +97074,7 @@ async function analyzeLinks(html, baseUrl, checkBroken = false) {
     const text = $(el).text().trim();
     const rel = $(el).attr("rel") || "";
     const nofollow = rel.includes("nofollow");
-    if (href.startsWith("javascript:") || href.startsWith("mailto:") || href.startsWith("tel:") || href.startsWith("#")) {
+    if (href.startsWith("javascript:") || href.startsWith("mailto:") || href.startsWith("tel:") || href.startsWith("#") || href.startsWith("/cdn-cgi/")) {
       return;
     }
     try {
@@ -96742,7 +97085,7 @@ async function analyzeLinks(html, baseUrl, checkBroken = false) {
         internal.push({ href: fullUrl, text, nofollow });
         if (nofollow) {
           issues.push({
-            ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.NOFOLLOW_INTERNAL,
+            ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.NOFOLLOW_INTERNAL,
             affectedUrls: [baseUrl],
             details: { link: fullUrl, anchorText: text }
           });
@@ -96796,7 +97139,7 @@ async function analyzeLinks(html, baseUrl, checkBroken = false) {
   if (jsOnlyNavigation.length > 0) {
     const uniqueNav = jsOnlyNavigation.slice(0, 10);
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.JS_ONLY_NAVIGATION,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.JS_ONLY_NAVIGATION,
       affectedUrls: [baseUrl],
       details: {
         count: jsOnlyNavigation.length,
@@ -96809,7 +97152,7 @@ async function analyzeLinks(html, baseUrl, checkBroken = false) {
   const internalToExternalRatio = externalCount > 0 ? internalCount / externalCount : null;
   if (totalLinks > 100) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.TOO_MANY_LINKS,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.TOO_MANY_LINKS,
       affectedUrls: [baseUrl],
       details: { totalLinks, internal: internalCount, external: externalCount }
     });
@@ -96877,27 +97220,20 @@ async function analyzeLinks(html, baseUrl, checkBroken = false) {
     const externalToCheck = external.slice(0, 5);
     for (const link of externalToCheck) {
       try {
-        const response = await (0,chunk_SWTM7CDR/* httpHead */.PW)(link.href, {
-          timeout: 5e3,
-          maxRedirects: 5,
-          validateStatus: () => true
-        });
-        if (response.status >= 400) {
-          brokenExternal.push(link.href);
-        }
+        if (await isDefinitelyBroken(link.href)) brokenExternal.push(link.href);
       } catch {
       }
     }
     for (const brokenLink of brokenInternal) {
       issues.push({
-        ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.BROKEN_INTERNAL_LINK,
+        ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.BROKEN_INTERNAL_LINK,
         affectedUrls: [baseUrl],
         details: { brokenLink }
       });
     }
     for (const brokenLink of brokenExternal) {
       issues.push({
-        ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.BROKEN_EXTERNAL_LINK,
+        ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.BROKEN_EXTERNAL_LINK,
         affectedUrls: [baseUrl],
         details: { brokenLink }
       });
@@ -96981,7 +97317,7 @@ async function analyzeImages2(html, baseUrl, checkBroken = false) {
   }
   if (missingAlt.length > 0) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.IMG_ALT_MISSING,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.IMG_ALT_MISSING,
       affectedUrls: [baseUrl],
       details: {
         count: missingAlt.length,
@@ -96991,7 +97327,7 @@ async function analyzeImages2(html, baseUrl, checkBroken = false) {
   }
   if (emptyAlt.length > 0) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.IMG_ALT_EMPTY,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.IMG_ALT_EMPTY,
       affectedUrls: [baseUrl],
       details: {
         count: emptyAlt.length,
@@ -97001,7 +97337,7 @@ async function analyzeImages2(html, baseUrl, checkBroken = false) {
   }
   if (missingDimensions.length > 0) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.IMG_NO_DIMENSIONS,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.IMG_NO_DIMENSIONS,
       affectedUrls: [baseUrl],
       details: {
         count: missingDimensions.length,
@@ -97011,7 +97347,7 @@ async function analyzeImages2(html, baseUrl, checkBroken = false) {
   }
   for (const img of largeImages) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.IMG_TOO_LARGE,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.IMG_TOO_LARGE,
       affectedUrls: [baseUrl],
       details: {
         src: img.src,
@@ -97021,7 +97357,7 @@ async function analyzeImages2(html, baseUrl, checkBroken = false) {
   }
   for (const img of brokenImages) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.IMG_BROKEN,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.IMG_BROKEN,
       affectedUrls: [baseUrl],
       details: { src: img.src }
     });
@@ -97042,62 +97378,100 @@ async function analyzeImages2(html, baseUrl, checkBroken = false) {
 }
 
 // src/audit/checks/performance.ts
+var SLOW_TTFB_MS = 600;
+var SLOW_PAGE_MS = 3e3;
+var RESAMPLES = 2;
+var RESAMPLE_DELAY_MS = 300;
+var now = () => typeof performance !== "undefined" ? performance.now() : Date.now();
+async function timedGet(url, timeout) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
+  try {
+    const start = now();
+    const response = await fetch(url, {
+      headers: { "User-Agent": "RankCLI/1.0 (+https://rankcli.dev)", "Accept-Encoding": "gzip, deflate, br" },
+      redirect: "follow",
+      signal: controller.signal
+    });
+    const ttfb = now() - start;
+    const body = await response.text();
+    const loadTime = now() - start;
+    const headers = {};
+    response.headers.forEach((value, key) => {
+      headers[key.toLowerCase()] = value;
+    });
+    return { ttfb, loadTime, body, headers };
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") throw new Error(`Request timeout after ${timeout}ms`);
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 async function analyzePerformance(url) {
   const issues = [];
-  const startTime = Date.now();
   try {
-    const response = await (0,chunk_SWTM7CDR/* httpGet */.lx)(url, {
-      headers: {
-        "Accept-Encoding": "gzip, deflate, br"
-      },
-      timeout: 3e4,
-      validateStatus: () => true
-    });
-    const loadTime = Date.now() - startTime;
-    const ttfbTime = Math.min(loadTime, loadTime * 0.3);
-    const htmlSize = typeof response.data === "string" ? response.data.length : 0;
-    const contentEncoding = response.headers["content-encoding"];
-    const cacheControl = response.headers["cache-control"];
+    const first = await timedGet(url, 3e4);
+    let ttfb = first.ttfb;
+    let loadTime = first.loadTime;
+    let samples = 1;
+    for (let i = 0; i < RESAMPLES && (ttfb > SLOW_TTFB_MS || loadTime > SLOW_PAGE_MS); i++) {
+      await new Promise((resolve3) => setTimeout(resolve3, RESAMPLE_DELAY_MS));
+      try {
+        const next = await timedGet(url, 3e4);
+        ttfb = Math.min(ttfb, next.ttfb);
+        loadTime = Math.min(loadTime, next.loadTime);
+        samples++;
+      } catch {
+        break;
+      }
+    }
+    ttfb = Math.round(ttfb);
+    loadTime = Math.round(loadTime);
+    const htmlSize = first.body.length;
+    const contentEncoding = first.headers["content-encoding"];
+    const cacheControl = first.headers["cache-control"];
     const compressed = !!contentEncoding && ["gzip", "deflate", "br"].some((e) => contentEncoding.includes(e));
     const data = {
       loadTime,
-      ttfb: ttfbTime || loadTime,
+      ttfb,
       htmlSize,
       compressed,
       cacheControl,
       contentEncoding
     };
-    if (loadTime > 3e3) {
+    const measured = samples > 1 ? `fastest of ${samples} samples` : "1 sample";
+    if (loadTime > SLOW_PAGE_MS) {
       issues.push({
-        ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.SLOW_PAGE,
+        ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.SLOW_PAGE,
         affectedUrls: [url],
-        details: { loadTime: `${(loadTime / 1e3).toFixed(1)}s` }
+        details: { loadTime: `${(loadTime / 1e3).toFixed(1)}s`, measured }
       });
     }
-    if (ttfbTime > 600) {
+    if (ttfb > SLOW_TTFB_MS) {
       issues.push({
-        ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.SLOW_TTFB,
+        ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.SLOW_TTFB,
         affectedUrls: [url],
-        details: { ttfb: `${ttfbTime}ms` }
+        details: { ttfb: `${ttfb}ms`, measured }
       });
     }
     if (htmlSize > 300 * 1024) {
       issues.push({
-        ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.HTML_TOO_LARGE,
+        ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.HTML_TOO_LARGE,
         affectedUrls: [url],
         details: { size: `${(htmlSize / 1024).toFixed(0)}KB` }
       });
     }
     if (!compressed && htmlSize > 1024) {
       issues.push({
-        ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.UNCOMPRESSED,
+        ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.UNCOMPRESSED,
         affectedUrls: [url],
         details: { htmlSize: `${(htmlSize / 1024).toFixed(0)}KB` }
       });
     }
     if (!cacheControl) {
       issues.push({
-        ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.NO_CACHE,
+        ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.NO_CACHE,
         affectedUrls: [url]
       });
     }
@@ -97105,7 +97479,7 @@ async function analyzePerformance(url) {
   } catch (error) {
     return {
       issues: [{
-        ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.SLOW_PAGE,
+        ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.SLOW_PAGE,
         affectedUrls: [url],
         details: { error: error instanceof Error ? error.message : "Request failed" }
       }],
@@ -97165,7 +97539,7 @@ async function analyzeSecurity(html, url, headers) {
   const isHttps = parsedUrl.protocol === "https:";
   if (!isHttps) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.NOT_HTTPS,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.NOT_HTTPS,
       affectedUrls: [url]
     });
   }
@@ -97197,7 +97571,7 @@ async function analyzeSecurity(html, url, headers) {
     });
     if (mixedContentUrls.length > 0) {
       issues.push({
-        ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.MIXED_CONTENT,
+        ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.MIXED_CONTENT,
         affectedUrls: [url],
         details: {
           count: mixedContentUrls.length,
@@ -97216,7 +97590,7 @@ async function analyzeSecurity(html, url, headers) {
     }
   } else if (isHttps) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.HSTS_MISSING,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.HSTS_MISSING,
       affectedUrls: [url]
     });
   }
@@ -97281,6 +97655,26 @@ var SCHEMA_RECOMMENDED_PROPERTIES = {
   "SoftwareApplication": ["applicationCategory", "offers", "aggregateRating"],
   "VideoObject": ["duration", "embedUrl"]
 };
+var SINGLETON_SCHEMA_TYPES = /* @__PURE__ */ new Set([
+  "Organization",
+  "WebSite",
+  "WebPage",
+  "FAQPage",
+  "LocalBusiness",
+  "SoftwareApplication",
+  "Person",
+  "Blog",
+  "AboutPage",
+  "ContactPage"
+]);
+function extractSchemaTypeList(item) {
+  const raw = item["@type"];
+  if (typeof raw === "string" && raw.trim()) return [raw.trim()];
+  if (Array.isArray(raw)) {
+    return raw.filter((v) => typeof v === "string" && v.trim().length > 0).map((v) => v.trim());
+  }
+  return [];
+}
 function analyzeStructuredData2(html, url) {
   const issues = [];
   const $ = esm/* load */.Hh(html);
@@ -97304,7 +97698,7 @@ function analyzeStructuredData2(html, url) {
       }
     } catch (e) {
       issues.push({
-        ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.SCHEMA_INVALID,
+        ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.SCHEMA_INVALID,
         affectedUrls: [url],
         details: {
           error: e instanceof Error ? e.message : "Invalid JSON",
@@ -97315,14 +97709,14 @@ function analyzeStructuredData2(html, url) {
   });
   if (schemas.length === 0) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.SCHEMA_MISSING,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.SCHEMA_MISSING,
       affectedUrls: [url]
     });
   }
   for (const schema of schemas) {
     if (schema.errors.length > 0) {
       issues.push({
-        ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.SCHEMA_MISSING_REQUIRED,
+        ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.SCHEMA_MISSING_REQUIRED,
         affectedUrls: [url],
         details: {
           type: schema.type,
@@ -97331,15 +97725,143 @@ function analyzeStructuredData2(html, url) {
       });
     }
   }
-  const schemaTypes = schemas.map((s) => s.type).filter(Boolean);
+  const singletonCounts = {};
+  const seenIds = /* @__PURE__ */ new Set();
+  for (const schema of schemas) {
+    const id = schema.data?.["@id"];
+    for (const typeName of extractSchemaTypeList(schema.data)) {
+      if (SINGLETON_SCHEMA_TYPES.has(typeName)) {
+        if (typeof id === "string" && id) {
+          const key = `${typeName} ${id}`;
+          if (seenIds.has(key)) continue;
+          seenIds.add(key);
+        }
+        singletonCounts[typeName] = (singletonCounts[typeName] || 0) + 1;
+      }
+    }
+  }
+  const duplicatedTypes = {};
+  for (const [typeName, count] of Object.entries(singletonCounts)) {
+    if (count > 1) duplicatedTypes[typeName] = count;
+  }
+  if (Object.keys(duplicatedTypes).length > 0) {
+    const summary = Object.entries(duplicatedTypes).map(([t, c]) => `${t} (${c})`).join(", ");
+    issues.push({
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.JSONLD_ENTITY_DUPLICATED,
+      description: `Found duplicate top-level JSON-LD entities in the same document: ${summary}.`,
+      affectedUrls: [url],
+      details: { duplicatedTypes }
+    });
+  }
+  const schemaTypes2 = schemas.map((s) => s.type).filter(Boolean);
   return {
     issues,
     data: {
       schemas,
       hasSchema: schemas.length > 0,
-      schemaTypes
+      schemaTypes: schemaTypes2
     }
   };
+}
+function collectSearchActionTemplates(html) {
+  const $ = esm/* load */.Hh(html);
+  const templates = [];
+  const inspectNode = (node) => {
+    if (!node || typeof node !== "object") return;
+    const obj = node;
+    if (Array.isArray(obj["@graph"])) {
+      for (const g of obj["@graph"]) inspectNode(g);
+    }
+    const actions = obj["potentialAction"];
+    const actionList = Array.isArray(actions) ? actions : actions ? [actions] : [];
+    for (const rawAction of actionList) {
+      if (!rawAction || typeof rawAction !== "object") continue;
+      const action = rawAction;
+      const types = extractSchemaTypeList(action);
+      if (!types.includes("SearchAction")) continue;
+      const target = action["target"];
+      if (typeof target === "string" && target.trim()) {
+        templates.push(target.trim());
+      } else if (target && typeof target === "object") {
+        const urlTemplate = target["urlTemplate"];
+        if (typeof urlTemplate === "string" && urlTemplate.trim()) {
+          templates.push(urlTemplate.trim());
+        }
+      }
+    }
+  };
+  $('script[type="application/ld+json"]').each((_, el) => {
+    const content = $(el).html();
+    if (!content) return;
+    try {
+      const parsed = JSON.parse(content);
+      const items = Array.isArray(parsed) ? parsed : [parsed];
+      for (const item of items) inspectNode(item);
+    } catch {
+    }
+  });
+  return [...new Set(templates)];
+}
+async function checkSearchActionTargets(html, pageUrl, options = {}) {
+  const fetchFn = options.fetchFn ?? fetch;
+  const timeoutMs = options.timeoutMs ?? 8e3;
+  const templates = collectSearchActionTemplates(html).slice(0, 5);
+  if (templates.length === 0) {
+    return { issues: [], data: { checked: [] } };
+  }
+  const results = await Promise.all(
+    templates.map(async (urlTemplate) => {
+      const substituted = urlTemplate.replace(/\{[^}]+\}/g, "test");
+      let resolved;
+      try {
+        resolved = new URL(substituted, pageUrl);
+      } catch {
+        return { urlTemplate, probeUrl: substituted, ok: false, reason: "Invalid target URL" };
+      }
+      if (resolved.protocol !== "http:" && resolved.protocol !== "https:") {
+        return { urlTemplate, probeUrl: resolved.href, ok: true };
+      }
+      try {
+        const res = await fetchFn(resolved.href, {
+          method: "GET",
+          headers: { "User-Agent": "RankCLI-Bot/1.0 (+https://rankcli.dev)" },
+          redirect: "follow",
+          signal: AbortSignal.timeout(timeoutMs)
+        });
+        await res.body?.cancel().catch(() => {
+        });
+        if (res.status >= 400) {
+          return {
+            urlTemplate,
+            probeUrl: resolved.href,
+            status: res.status,
+            ok: false,
+            reason: `HTTP ${res.status}`
+          };
+        }
+        return { urlTemplate, probeUrl: resolved.href, status: res.status, ok: true };
+      } catch (err) {
+        return {
+          urlTemplate,
+          probeUrl: resolved.href,
+          ok: false,
+          reason: err instanceof Error ? err.message : "Request failed"
+        };
+      }
+    })
+  );
+  const unreachable = results.filter((r) => !r.ok);
+  const issues = [];
+  if (unreachable.length > 0) {
+    const summary = unreachable.map((r) => `${r.probeUrl} (${r.reason})`).join("; ");
+    issues.push({
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.SEARCHACTION_TARGET_UNREACHABLE,
+      description: `WebSite SearchAction target is unreachable: ${summary}.`,
+      affectedUrls: [pageUrl],
+      details: { unreachable }
+    });
+  }
+  return { issues, data: { checked: results } };
 }
 function validateSchemaItem(item) {
   const type = item["@type"] || "Unknown";
@@ -97441,7 +97963,7 @@ function analyzeMobile(html, url) {
   const viewportContent = viewportMeta.attr("content");
   if (!hasViewport) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.VIEWPORT_MISSING,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.VIEWPORT_MISSING,
       affectedUrls: [url]
     });
   } else if (viewportContent) {
@@ -97450,7 +97972,7 @@ function analyzeMobile(html, url) {
       const widthMatch = viewportContent.match(/width=(\d+)/);
       if (widthMatch) {
         issues.push({
-          ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.VIEWPORT_NOT_RESPONSIVE,
+          ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.VIEWPORT_NOT_RESPONSIVE,
           affectedUrls: [url],
           details: {
             viewport: viewportContent,
@@ -97486,7 +98008,7 @@ function analyzeMobile(html, url) {
   });
   if (tapTargetIssues > 0) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.TAP_TARGETS_TOO_SMALL,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.TAP_TARGETS_TOO_SMALL,
       affectedUrls: [url],
       details: { count: tapTargetIssues }
     });
@@ -97641,20 +98163,20 @@ async function analyzeHreflang(html, url, options = {}) {
   const invalidEntries = entries.filter((e) => !e.isValid);
   if (invalidEntries.length > 0) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.HREFLANG_INVALID,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.HREFLANG_INVALID,
       affectedUrls: [url],
       details: { invalidLanguages: invalidEntries.map((e) => e.lang) }
     });
   }
   if (!hasSelfReference) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.HREFLANG_SELF_MISSING,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.HREFLANG_SELF_MISSING,
       affectedUrls: [url]
     });
   }
   if (!hasXDefault && entries.length > 1) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.HREFLANG_X_DEFAULT_MISSING,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.HREFLANG_X_DEFAULT_MISSING,
       affectedUrls: [url]
     });
   }
@@ -97670,7 +98192,7 @@ async function analyzeHreflang(html, url, options = {}) {
           entry.statusCode = response.status;
           if (response.status >= 300) {
             issues.push({
-              ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.HREFLANG_TO_NON_200,
+              ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.HREFLANG_TO_NON_200,
               affectedUrls: [url],
               details: {
                 targetUrl: entry.href,
@@ -97682,7 +98204,7 @@ async function analyzeHreflang(html, url, options = {}) {
         } catch {
           entry.statusCode = 0;
           issues.push({
-            ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.HREFLANG_TO_NON_200,
+            ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.HREFLANG_TO_NON_200,
             affectedUrls: [url],
             details: {
               targetUrl: entry.href,
@@ -97701,7 +98223,7 @@ async function analyzeHreflang(html, url, options = {}) {
           const hasReturnLink = $target(`link[rel="alternate"][hreflang][href*="${new URL(url).hostname}"]`).length > 0;
           if (!hasReturnLink) {
             issues.push({
-              ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.HREFLANG_NO_RETURN,
+              ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.HREFLANG_NO_RETURN,
               affectedUrls: [url],
               details: {
                 targetUrl: entry.href,
@@ -97727,88 +98249,425 @@ function normalizeUrl(urlStr) {
 
 // src/audit/checks/social-meta.ts
 
+var SINGLETON_META_KEYS = [
+  "description",
+  "og:title",
+  "og:description",
+  "og:url",
+  "og:type",
+  "og:image",
+  "twitter:card",
+  "twitter:title",
+  "twitter:description",
+  "twitter:image"
+];
+var TRACKED_KEYS = /* @__PURE__ */ new Set([
+  ...SINGLETON_META_KEYS,
+  "og:site_name",
+  "twitter:site",
+  "twitter:creator"
+]);
+function collectMetaTagValues($) {
+  const values = {};
+  $("meta").each((_, el) => {
+    const rawKey = $(el).attr("property") || $(el).attr("name");
+    if (!rawKey) return;
+    const key = rawKey.trim().toLowerCase();
+    if (!TRACKED_KEYS.has(key)) return;
+    const content = $(el).attr("content");
+    if (content === void 0) return;
+    if (!values[key]) values[key] = [];
+    values[key].push(content);
+  });
+  return values;
+}
 function analyzeSocialMeta(html, url) {
   const issues = [];
   const $ = esm/* load */.Hh(html);
+  const values = collectMetaTagValues($);
+  const first = (key) => values[key]?.[0];
   const openGraph = {
-    title: $('meta[property="og:title"]').attr("content"),
-    description: $('meta[property="og:description"]').attr("content"),
-    image: $('meta[property="og:image"]').attr("content"),
-    url: $('meta[property="og:url"]').attr("content"),
-    type: $('meta[property="og:type"]').attr("content"),
-    siteName: $('meta[property="og:site_name"]').attr("content")
+    title: first("og:title"),
+    description: first("og:description"),
+    image: first("og:image"),
+    images: values["og:image"] ? [...values["og:image"]] : void 0,
+    url: first("og:url"),
+    type: first("og:type"),
+    siteName: first("og:site_name")
   };
   const twitter = {
-    card: $('meta[name="twitter:card"]').attr("content"),
-    title: $('meta[name="twitter:title"]').attr("content"),
-    description: $('meta[name="twitter:description"]').attr("content"),
-    image: $('meta[name="twitter:image"]').attr("content"),
-    site: $('meta[name="twitter:site"]').attr("content"),
-    creator: $('meta[name="twitter:creator"]').attr("content")
+    card: first("twitter:card"),
+    title: first("twitter:title"),
+    description: first("twitter:description"),
+    image: first("twitter:image"),
+    site: first("twitter:site"),
+    creator: first("twitter:creator")
   };
+  const duplicates = {};
+  for (const key of SINGLETON_META_KEYS) {
+    const list2 = values[key];
+    if (list2 && list2.length > 1) {
+      duplicates[key] = list2;
+    }
+  }
   const hasFavicon = $('link[rel="icon"]').length > 0 || $('link[rel="shortcut icon"]').length > 0 || $('link[rel="apple-touch-icon"]').length > 0;
   const langAttribute = $("html").attr("lang");
   const data = {
     openGraph,
     twitter,
+    ...Object.keys(duplicates).length > 0 ? { duplicates } : {},
     hasFavicon,
     langAttribute
   };
+  const duplicateKeys = Object.keys(duplicates);
+  if (duplicateKeys.length > 0) {
+    const summary = duplicateKeys.map((k) => `${k} (${duplicates[k].length})`).join(", ");
+    issues.push({
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.SOCIAL_TAG_DUPLICATED,
+      description: `Found duplicate meta/social tags in document order: ${summary}. Social crawlers (Facebook, LinkedIn, X) and search parsers typically honor only the first matching tag, silently overriding page-specific values emitted later in <head>.`,
+      affectedUrls: [url],
+      details: {
+        tags: duplicateKeys,
+        duplicateCount: duplicateKeys.length,
+        duplicates
+      }
+    });
+  }
   if (!openGraph.title) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.OG_TITLE_MISSING,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.OG_TITLE_MISSING,
       affectedUrls: [url]
     });
   }
   if (!openGraph.description) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.OG_DESCRIPTION_MISSING,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.OG_DESCRIPTION_MISSING,
       affectedUrls: [url]
     });
   }
   if (!openGraph.image) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.OG_IMAGE_MISSING,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.OG_IMAGE_MISSING,
       affectedUrls: [url]
     });
   }
   if (!openGraph.url) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.OG_URL_MISSING,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.OG_URL_MISSING,
       affectedUrls: [url]
     });
   }
   if (!openGraph.type) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.OG_TYPE_MISSING,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.OG_TYPE_MISSING,
       affectedUrls: [url]
     });
   }
   if (!twitter.card) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.TWITTER_CARD_MISSING,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.TWITTER_CARD_MISSING,
       affectedUrls: [url]
     });
   }
   if (!twitter.image && !openGraph.image) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.TWITTER_IMAGE_MISSING,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.TWITTER_IMAGE_MISSING,
       affectedUrls: [url]
     });
   }
   if (!hasFavicon) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.FAVICON_MISSING,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.FAVICON_MISSING,
       affectedUrls: [url]
     });
   }
   if (!langAttribute) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.LANG_ATTR_MISSING,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.LANG_ATTR_MISSING,
       affectedUrls: [url]
     });
   }
   return { issues, data };
+}
+function parseImageDimensions(buf) {
+  if (buf.length < 10) return null;
+  if (buf.length >= 24 && buf[0] === 137 && buf[1] === 80 && buf[2] === 78 && buf[3] === 71 && buf[4] === 13 && buf[5] === 10 && buf[6] === 26 && buf[7] === 10) {
+    const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+    const width = view.getUint32(16, false);
+    const height = view.getUint32(20, false);
+    if (width > 0 && height > 0) return { width, height, format: "png" };
+    return null;
+  }
+  if (buf.length >= 10 && buf[0] === 71 && buf[1] === 73 && buf[2] === 70 && buf[3] === 56 && (buf[4] === 55 || buf[4] === 57) && buf[5] === 97) {
+    const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+    const width = view.getUint16(6, true);
+    const height = view.getUint16(8, true);
+    if (width > 0 && height > 0) return { width, height, format: "gif" };
+    return null;
+  }
+  if (buf.length >= 30 && buf[0] === 82 && buf[1] === 73 && buf[2] === 70 && buf[3] === 70 && buf[8] === 87 && buf[9] === 69 && buf[10] === 66 && buf[11] === 80) {
+    const chunk = String.fromCharCode(buf[12], buf[13], buf[14], buf[15]);
+    const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+    if (chunk === "VP8 " && buf[23] === 157 && buf[24] === 1 && buf[25] === 42) {
+      const width = view.getUint16(26, true) & 16383;
+      const height = view.getUint16(28, true) & 16383;
+      if (width > 0 && height > 0) return { width, height, format: "webp" };
+    } else if (chunk === "VP8L" && buf[20] === 47) {
+      const bits = view.getUint32(21, true);
+      const width = (bits & 16383) + 1;
+      const height = (bits >> 14 & 16383) + 1;
+      if (width > 0 && height > 0) return { width, height, format: "webp" };
+    } else if (chunk === "VP8X") {
+      const width = (buf[24] | buf[25] << 8 | buf[26] << 16) + 1;
+      const height = (buf[27] | buf[28] << 8 | buf[29] << 16) + 1;
+      if (width > 0 && height > 0) return { width, height, format: "webp" };
+    }
+    return null;
+  }
+  if (buf[0] === 255 && buf[1] === 216) {
+    const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+    let offset = 2;
+    while (offset + 4 <= buf.length) {
+      if (buf[offset] !== 255) {
+        offset++;
+        continue;
+      }
+      while (offset < buf.length && buf[offset] === 255) offset++;
+      if (offset >= buf.length) break;
+      const marker = buf[offset++];
+      if (marker === 216 || marker === 217 || marker === 1 || marker >= 208 && marker <= 215) {
+        continue;
+      }
+      if (marker === 218) break;
+      if (offset + 2 > buf.length) break;
+      const segmentLen = view.getUint16(offset, false);
+      if (segmentLen < 2) break;
+      const isSof = marker >= 192 && marker <= 195 || marker >= 197 && marker <= 199 || marker >= 201 && marker <= 203 || marker >= 205 && marker <= 207;
+      if (isSof && offset + 7 <= buf.length) {
+        const height = view.getUint16(offset + 3, false);
+        const width = view.getUint16(offset + 5, false);
+        if (width > 0 && height > 0) return { width, height, format: "jpeg" };
+        return null;
+      }
+      offset += segmentLen;
+    }
+  }
+  return null;
+}
+var MAX_PROBE_BYTES = 65536;
+var MAX_OG_IMAGE_BYTES = 5 * 1024 * 1024;
+var MIN_OG_WIDTH = 1200;
+var MIN_OG_HEIGHT = 630;
+var MIN_OG_ASPECT = 1.5;
+var MAX_OG_ASPECT = 2.2;
+async function readUpTo(res, maxBytes) {
+  if (!res.body) {
+    const ab = await res.arrayBuffer();
+    return new Uint8Array(ab.slice(0, maxBytes));
+  }
+  const reader = res.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (total < maxBytes) {
+      const { done, value } = await reader.read();
+      if (done || !value) break;
+      const needed = maxBytes - total;
+      const slice = value.byteLength > needed ? value.subarray(0, needed) : value;
+      chunks.push(slice);
+      total += slice.byteLength;
+      if (total >= maxBytes) {
+        await reader.cancel().catch(() => {
+        });
+        break;
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const merged = new Uint8Array(total);
+  let pos = 0;
+  for (const c of chunks) {
+    merged.set(c, pos);
+    pos += c.byteLength;
+  }
+  return merged;
+}
+function parseTotalByteLength(headers, fallbackLen) {
+  const contentRange = headers.get("content-range");
+  if (contentRange) {
+    const match = contentRange.match(/\/(\d+)$/);
+    if (match) return parseInt(match[1], 10);
+  }
+  const contentLength = headers.get("content-length");
+  if (contentLength) {
+    const parsed = parseInt(contentLength, 10);
+    if (Number.isFinite(parsed) && parsed >= 0) return parsed;
+  }
+  return fallbackLen > 0 ? fallbackLen : void 0;
+}
+async function checkSocialImages(html, pageUrl, options = {}) {
+  const fetchFn = options.fetchFn ?? fetch;
+  const timeoutMs = options.timeoutMs ?? 8e3;
+  const $ = esm/* load */.Hh(html);
+  const values = collectMetaTagValues($);
+  const candidates = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const tag of ["og:image", "twitter:image"]) {
+    for (const raw of values[tag] || []) {
+      const trimmed = raw.trim();
+      if (!trimmed) continue;
+      let resolved;
+      try {
+        resolved = new URL(trimmed, pageUrl);
+      } catch {
+        continue;
+      }
+      if (resolved.protocol !== "http:" && resolved.protocol !== "https:") continue;
+      const href = resolved.href;
+      if (seen.has(href)) continue;
+      seen.add(href);
+      candidates.push({ tag, rawUrl: trimmed, resolvedUrl: href });
+      if (candidates.length >= 6) break;
+    }
+    if (candidates.length >= 6) break;
+  }
+  if (candidates.length === 0) {
+    return { issues: [], data: { images: [] } };
+  }
+  const results = await Promise.all(
+    candidates.map(async (cand) => {
+      try {
+        let res = await fetchFn(cand.resolvedUrl, {
+          method: "GET",
+          headers: {
+            Range: `bytes=0-${MAX_PROBE_BYTES - 1}`,
+            Accept: "image/*,*/*;q=0.8",
+            "User-Agent": "RankCLI-Bot/1.0 (+https://rankcli.dev)"
+          },
+          redirect: "follow",
+          signal: AbortSignal.timeout(timeoutMs)
+        });
+        if (res.status === 416 || res.status === 405) {
+          res = await fetchFn(cand.resolvedUrl, {
+            method: "GET",
+            headers: {
+              Accept: "image/*,*/*;q=0.8",
+              "User-Agent": "RankCLI-Bot/1.0 (+https://rankcli.dev)"
+            },
+            redirect: "follow",
+            signal: AbortSignal.timeout(timeoutMs)
+          });
+        }
+        const contentType = (res.headers.get("content-type") || "").toLowerCase();
+        if (res.status >= 400) {
+          return {
+            ...cand,
+            ok: false,
+            status: res.status,
+            contentType: contentType || void 0,
+            reason: `HTTP ${res.status}`
+          };
+        }
+        if (contentType.includes("text/html") || contentType.includes("application/xhtml+xml")) {
+          return {
+            ...cand,
+            ok: false,
+            status: res.status,
+            contentType,
+            reason: `Returned ${contentType.split(";")[0]} instead of an image (likely SPA catch-all fallback)`
+          };
+        }
+        const bytes = await readUpTo(res, MAX_PROBE_BYTES);
+        const byteLength = parseTotalByteLength(res.headers, bytes.byteLength);
+        const dimensions = contentType.includes("image/svg") ? void 0 : parseImageDimensions(bytes) ?? void 0;
+        return {
+          ...cand,
+          ok: true,
+          status: res.status,
+          contentType: contentType || void 0,
+          byteLength,
+          dimensions
+        };
+      } catch (err) {
+        return {
+          ...cand,
+          ok: false,
+          reason: err instanceof Error ? err.message : "Request failed"
+        };
+      }
+    })
+  );
+  const issues = [];
+  const unreachable = results.filter((r) => !r.ok);
+  if (unreachable.length > 0) {
+    const summary = unreachable.map((r) => `${r.tag} (${r.resolvedUrl}: ${r.reason})`).join("; ");
+    issues.push({
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.SOCIAL_IMAGE_UNREACHABLE,
+      description: `Social preview image failed to load: ${summary}.`,
+      affectedUrls: [pageUrl],
+      details: {
+        unreachable: unreachable.map((r) => ({
+          tag: r.tag,
+          url: r.resolvedUrl,
+          status: r.status,
+          contentType: r.contentType,
+          reason: r.reason
+        }))
+      }
+    });
+  }
+  const tooLarge = results.filter((r) => r.ok && r.byteLength !== void 0 && r.byteLength > MAX_OG_IMAGE_BYTES);
+  if (tooLarge.length > 0) {
+    issues.push({
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.OG_IMAGE_TOO_LARGE,
+      description: `Social image exceeds 5MB limit: ${tooLarge.map((r) => `${r.resolvedUrl} (${(r.byteLength / (1024 * 1024)).toFixed(1)}MB)`).join(", ")}.`,
+      affectedUrls: [pageUrl],
+      details: {
+        images: tooLarge.map((r) => ({ tag: r.tag, url: r.resolvedUrl, byteLength: r.byteLength }))
+      }
+    });
+  }
+  const tooSmall = results.filter(
+    (r) => r.ok && r.dimensions && (r.dimensions.width < MIN_OG_WIDTH || r.dimensions.height < MIN_OG_HEIGHT)
+  );
+  if (tooSmall.length > 0) {
+    issues.push({
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.OG_IMAGE_TOO_SMALL,
+      description: `Social image is smaller than the recommended 1200x630px: ${tooSmall.map((r) => `${r.resolvedUrl} (${r.dimensions.width}x${r.dimensions.height})`).join(", ")}.`,
+      affectedUrls: [pageUrl],
+      details: {
+        images: tooSmall.map((r) => ({
+          tag: r.tag,
+          url: r.resolvedUrl,
+          width: r.dimensions.width,
+          height: r.dimensions.height
+        }))
+      }
+    });
+  }
+  const wrongAspect = results.filter((r) => {
+    if (!r.ok || !r.dimensions) return false;
+    const ratio = r.dimensions.width / r.dimensions.height;
+    return ratio < MIN_OG_ASPECT || ratio > MAX_OG_ASPECT;
+  });
+  if (wrongAspect.length > 0) {
+    issues.push({
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.OG_IMAGE_WRONG_DIMENSIONS,
+      description: `Social image aspect ratio is outside the recommended 1.91:1 range (1.5\u20132.2): ${wrongAspect.map((r) => `${r.resolvedUrl} (${r.dimensions.width}x${r.dimensions.height}, ${(r.dimensions.width / r.dimensions.height).toFixed(2)}:1)`).join(", ")}.`,
+      affectedUrls: [pageUrl],
+      details: {
+        images: wrongAspect.map((r) => ({
+          tag: r.tag,
+          url: r.resolvedUrl,
+          width: r.dimensions.width,
+          height: r.dimensions.height,
+          aspectRatio: Number((r.dimensions.width / r.dimensions.height).toFixed(2))
+        }))
+      }
+    });
+  }
+  return { issues, data: { images: results } };
 }
 
 // src/audit/checks/soft-404.ts
@@ -97843,7 +98702,8 @@ var ERROR_TITLE_PATTERNS = [
   /404/i,
   /not found/i,
   /page.*not.*found/i,
-  /error/i,
+  /^\s*error\s*(?:$|[|\-–—:·])/i,
+  /\b(?:[45]\d\d)\s+error\b|\berror\s+[45]\d\d\b/i,
   /oops/i
 ];
 function detectSoft404(html, url, statusCode = 200) {
@@ -97911,7 +98771,7 @@ function detectSoft404(html, url, statusCode = 200) {
   };
   if (isSoft404) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.SOFT_404,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.SOFT_404,
       affectedUrls: [url],
       details: {
         confidence: `${confidence}%`,
@@ -98013,7 +98873,7 @@ function analyzeAnchorText(html, url) {
   };
   if (emptyAnchors > 0) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.ANCHOR_TEXT_EMPTY,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.ANCHOR_TEXT_EMPTY,
       affectedUrls: [url],
       details: {
         count: emptyAnchors,
@@ -98024,7 +98884,7 @@ function analyzeAnchorText(html, url) {
   const genericRatio = totalLinks > 0 ? genericAnchors / totalLinks : 0;
   if (genericAnchors >= 3 && genericRatio > 0.2) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.ANCHOR_TEXT_GENERIC,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.ANCHOR_TEXT_GENERIC,
       affectedUrls: [url],
       details: {
         count: genericAnchors,
@@ -98043,7 +98903,7 @@ function analyzeAnchorText(html, url) {
   }
   if (overOptimizedAnchors.length > 0) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.ANCHOR_TEXT_OVER_OPTIMIZED,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.ANCHOR_TEXT_OVER_OPTIMIZED,
       affectedUrls: [url],
       details: {
         overOptimized: overOptimizedAnchors
@@ -98080,7 +98940,7 @@ async function analyzeCanonicalAdvanced(html, url, options = {}) {
   if (canonicalUrl.hostname !== baseUrl.hostname) {
     data.isCrossDomain = true;
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.CANONICAL_CROSS_DOMAIN,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.CANONICAL_CROSS_DOMAIN,
       affectedUrls: [url],
       details: {
         canonical: canonicalUrl.href,
@@ -98095,7 +98955,7 @@ async function analyzeCanonicalAdvanced(html, url, options = {}) {
       data.canonicalChain = chain;
       data.finalCanonical = chain[chain.length - 1];
       issues.push({
-        ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.CANONICAL_CHAIN,
+        ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.CANONICAL_CHAIN,
         affectedUrls: [url],
         details: {
           chain,
@@ -98110,7 +98970,7 @@ async function analyzeCanonicalAdvanced(html, url, options = {}) {
     const canonicalInSitemap = sitemapNormalized.includes(normalizedCanonical);
     if (urlInSitemap && !canonicalInSitemap && !data.isSelfReferencing) {
       issues.push({
-        ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.CANONICAL_MISMATCH_SITEMAP,
+        ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.CANONICAL_MISMATCH_SITEMAP,
         affectedUrls: [url],
         details: {
           pageUrl: url,
@@ -98242,7 +99102,7 @@ function analyzePagination(html, url, canonical) {
   };
   if (hasInfiniteScrollScript && !hasHtmlPaginationLinks) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.INFINITE_SCROLL_NO_FALLBACK,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.INFINITE_SCROLL_NO_FALLBACK,
       affectedUrls: [url],
       details: {
         hasLoadMore: hasLoadMoreButton,
@@ -98252,7 +99112,7 @@ function analyzePagination(html, url, canonical) {
   }
   if (hasLoadMoreButton && !hasHtmlPaginationLinks && !hasInfiniteScrollScript) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.PAGINATION_NO_LINKS,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.PAGINATION_NO_LINKS,
       affectedUrls: [url],
       details: {
         suggestion: 'Ensure "Load More" button also has underlying <a> links'
@@ -98264,7 +99124,7 @@ function analyzePagination(html, url, canonical) {
     const urlHasPageNumber = paginationPatterns.some((p) => p.test(url));
     if (isCanonicalToPage1 && urlHasPageNumber) {
       issues.push({
-        ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.PAGINATION_CANONICAL_ISSUE,
+        ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.PAGINATION_CANONICAL_ISSUE,
         affectedUrls: [url],
         details: {
           currentPage,
@@ -98330,7 +99190,7 @@ async function analyzeRedirects(url, maxHops = 10) {
   };
   if (isLoop) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.REDIRECT_LOOP,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.REDIRECT_LOOP,
       affectedUrls: [url],
       details: {
         chain: chain.map((h) => `${h.url} (${h.statusCode})`)
@@ -98339,7 +99199,7 @@ async function analyzeRedirects(url, maxHops = 10) {
   }
   if (!isLoop && chain.length > 2) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.REDIRECT_CHAIN,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.REDIRECT_CHAIN,
       affectedUrls: [url],
       details: {
         chain: chain.map((h) => `${h.url} (${h.statusCode})`),
@@ -98387,10 +99247,14 @@ async function checkInternalRedirects(internalLinks, batchSize = 10) {
 }
 
 // src/audit/checks/crawler-access.ts
-var BROWSER_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+var BROWSER_UA2 = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 function isRefusal(status) {
   return status === 401 || status === 403 || status === 429 || status === 503;
 }
+function isThrottleStatus(status) {
+  return status === 419 || status === 429 || status === 503;
+}
+var dist_sleep = (ms) => ms > 0 ? new Promise((resolve3) => setTimeout(resolve3, ms)) : Promise.resolve();
 function isChallengePage(headers, body) {
   const mitigated = headers["cf-mitigated"] ?? headers["CF-Mitigated"];
   if (mitigated && /challenge/i.test(mitigated)) return true;
@@ -98412,14 +99276,17 @@ async function probe(url, userAgent) {
   }
 }
 var refused = (p) => p.challenge || p.status !== null && isRefusal(p.status);
-async function mapLimit(items, limit, fn) {
+async function mapLimit(items, limit, delayMs, fn) {
   const out = new Array(items.length);
   let next = 0;
   await Promise.all(
     Array.from({ length: Math.min(limit, items.length) }, async () => {
+      let count = 0;
       while (next < items.length) {
         const i = next++;
+        if (count > 0 && delayMs > 0) await dist_sleep(delayMs);
         out[i] = await fn(items[i]);
+        count++;
       }
     })
   );
@@ -98427,11 +99294,11 @@ async function mapLimit(items, limit, fn) {
 }
 var MEMO_TTL_MS = 10 * 60 * 1e3;
 var memo = /* @__PURE__ */ new Map();
-async function analyzeCrawlerAccess(url) {
+async function analyzeCrawlerAccess(url, options = {}) {
   const origin = new URL(url).origin;
   const hit = memo.get(origin);
   if (hit && Date.now() - hit.at < MEMO_TTL_MS) return hit.result;
-  const result = run(url);
+  const result = run(url, options);
   memo.set(origin, { at: Date.now(), result });
   return result;
 }
@@ -98446,26 +99313,59 @@ function describe(outcomes) {
     loses: outcomes.map(({ bot }) => bot.loses).join(", ")
   };
 }
-async function run(url) {
+async function run(url, options = {}) {
   const issues = [];
   const data = { baselineStatus: null, rateLimited: false, crawlers: [] };
-  const baseline = await probe(url, BROWSER_UA);
+  const inTest = Boolean(process.env.VITEST);
+  const delayMs = options.delayMs ?? (inTest ? 0 : 150);
+  const retryDelayMs = options.retryDelayMs ?? (inTest ? 0 : 1500);
+  const baseline = await probe(url, BROWSER_UA2);
   data.baselineStatus = baseline.status;
   if (baseline.status === null || baseline.status >= 400 || baseline.challenge) {
     return { issues, data };
   }
-  const live = chunk_ZNDXIGWA/* KNOWN_BOTS */.jS.filter((bot) => bot.userAgent !== null);
-  const outcomes = await mapLimit(live, 3, async (bot) => ({ bot, probe: await probe(url, bot.userAgent) }));
-  data.crawlers = outcomes.map(({ bot, probe: probe2 }) => ({
+  const live = chunk_G4AMJXBU/* KNOWN_BOTS */.jS.filter((bot) => bot.userAgent !== null);
+  let outcomes = await mapLimit(live, 2, delayMs, async (bot) => ({ bot, probe: await probe(url, bot.userAgent) }));
+  const throttled = outcomes.filter(({ probe: p }) => !p.challenge && isThrottleStatus(p.status));
+  if (throttled.length > 0) {
+    await dist_sleep(retryDelayMs);
+    const control = await probe(url, BROWSER_UA2);
+    if (control.status === null || isThrottleStatus(control.status) || control.status >= 500 || control.challenge) {
+      data.rateLimited = true;
+      outcomes = outcomes.map(
+        (o) => !o.probe.challenge && isThrottleStatus(o.probe.status) ? { bot: o.bot, probe: { status: o.probe.status, challenge: false } } : o
+      );
+      data.crawlers = outcomes.map(({ bot, probe: p }) => ({
+        name: bot.name,
+        class: bot.class,
+        status: p.status,
+        challenge: p.challenge,
+        blocked: !isThrottleStatus(p.status) && refused(p)
+      }));
+      const hardBlocked = outcomes.filter(({ probe: p }) => !isThrottleStatus(p.status) && refused(p));
+      if (hardBlocked.length === 0) return { issues, data };
+      outcomes = outcomes.map(
+        (o) => !o.probe.challenge && isThrottleStatus(o.probe.status) ? { bot: o.bot, probe: { status: 200, challenge: false } } : o
+      );
+    } else {
+      const retried = /* @__PURE__ */ new Map();
+      for (const { bot } of throttled) {
+        if (delayMs > 0) await dist_sleep(delayMs);
+        retried.set(bot.name, await probe(url, bot.userAgent));
+      }
+      outcomes = outcomes.map((o) => retried.has(o.bot.name) ? { bot: o.bot, probe: retried.get(o.bot.name) } : o);
+    }
+  }
+  data.crawlers = outcomes.map(({ bot, probe: p }) => ({
     name: bot.name,
     class: bot.class,
-    status: probe2.status,
-    challenge: probe2.challenge,
-    blocked: refused(probe2)
+    status: p.status,
+    challenge: p.challenge,
+    blocked: refused(p)
   }));
-  const blocked = outcomes.filter(({ probe: probe2 }) => refused(probe2));
+  const blocked = outcomes.filter(({ probe: p }) => refused(p));
   if (blocked.length === 0) return { issues, data };
-  if (blocked.length === live.length && blocked.every(({ probe: probe2 }) => probe2.status === 429 && !probe2.challenge)) {
+  if (blocked.length === live.length && blocked.every(({ probe: p }) => (p.status === 429 || p.status === 503) && !p.challenge)) {
     data.rateLimited = true;
     return { issues, data };
   }
@@ -98477,10 +99377,14 @@ async function run(url) {
     const { names, statuses } = describe(search);
     issues.push({
       code: "SEARCH_CRAWLER_BLOCKED_AT_EDGE",
+      // An error: a search crawler refused at the edge drops pages from the index, and the
+      // default CI gate (fail-on: error) must catch it. The probe only claims to be the crawler
+      // and some hosts refuse spoofed Googlebot while serving the verified one, so the
+      // description says to confirm with URL Inspection (rankcli #34, item 2).
       severity: "error",
       category: "crawlability",
       title: `${names} refused at the edge, not by robots.txt`,
-      description: `A browser request to this URL returned ${baseline.status}, but ${names} received ${statuses}. Something in front of the origin - a CDN, WAF or bot rule - is turning the crawler away, and robots.txt cannot show you this.`,
+      description: `A browser request to this URL returned ${baseline.status}, but a request with ${names}'s user-agent received ${statuses}. Something in front of the origin - a CDN, WAF or bot rule - is turning that request away, and robots.txt cannot show you this. Many CDNs and hosts refuse requests that claim to be a search crawler from an address that is not the crawler's, and still serve the real one, so confirm with Search Console's URL Inspection before changing anything.`,
       impact: "Pages a search crawler cannot fetch fall out of the index, and 88 percent of ChatGPT citations come from that index. This is the failure mode behind Cloudflare\u2019s 2026-09-15 default, where blocking AI training also blocked Googlebot because it is classed as a mixed-use crawler.",
       howToFix: `Check your CDN or WAF bot rules rather than robots.txt.
 
@@ -98559,7 +99463,7 @@ function metadataPlacement(html) {
   }
   return { inHead, inBody };
 }
-var GOOGLEBOT_UA = chunk_ZNDXIGWA/* KNOWN_BOTS */.jS.find((bot) => bot.name === "Googlebot").userAgent;
+var GOOGLEBOT_UA = chunk_G4AMJXBU/* KNOWN_BOTS */.jS.find((bot) => bot.name === "Googlebot").userAgent;
 async function fetchAs(url, userAgent) {
   try {
     const response = await (0,chunk_SWTM7CDR/* httpGet */.lx)(url, {
@@ -98767,7 +99671,7 @@ function analyzeSERPPreview(html, url) {
   const urlData = formatSERPUrl(url);
   if (titleTruncated.truncated) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.TITLE_TRUNCATED_SERP,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.TITLE_TRUNCATED_SERP,
       affectedUrls: [url],
       details: {
         pixelWidth: titlePixels,
@@ -98779,7 +99683,7 @@ function analyzeSERPPreview(html, url) {
   }
   if (descTruncatedDesktop.truncated) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.META_DESC_TRUNCATED_SERP,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.META_DESC_TRUNCATED_SERP,
       affectedUrls: [url],
       details: {
         pixelWidth: descPixelsDesktop,
@@ -98887,20 +99791,7 @@ function extractSchema2(html) {
         const items = schema["@graph"] || [schema];
         for (const item of items) {
           const type = item["@type"];
-          const localBusinessTypes = [
-            "LocalBusiness",
-            "Restaurant",
-            "Store",
-            "MedicalBusiness",
-            "FinancialService",
-            "FoodEstablishment",
-            "HealthAndBeautyBusiness",
-            "HomeAndConstructionBusiness",
-            "LegalService",
-            "RealEstateAgent",
-            "SportsActivityLocation"
-          ];
-          if (localBusinessTypes.some((t) => type === t || Array.isArray(type) && type.includes(t))) {
+          if (schemaTypes(item).some(isLocalBusinessType)) {
             hasLocalBusiness = true;
             schemaData = {
               name: item.name,
@@ -99013,13 +99904,13 @@ function analyzeLocalSEO(html, url) {
   const socialProfiles = detectSocialProfiles(html);
   if (!hasLocalBusiness && (detectedPhones.length > 0 || detectedAddresses.length > 0)) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.LOCAL_BUSINESS_SCHEMA_MISSING,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.LOCAL_BUSINESS_SCHEMA_MISSING,
       affectedUrls: [url]
     });
   }
   if (!hasOrganization && !hasLocalBusiness) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.ORGANIZATION_SCHEMA_MISSING,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.ORGANIZATION_SCHEMA_MISSING,
       affectedUrls: [url]
     });
   }
@@ -99028,20 +99919,20 @@ function analyzeLocalSEO(html, url) {
   if (isBusinessPage) {
     if (detectedAddresses.length === 0 && !schemaData?.address) {
       issues.push({
-        ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.ADDRESS_NOT_DETECTED,
+        ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.ADDRESS_NOT_DETECTED,
         affectedUrls: [url]
       });
     }
     if (detectedPhones.length === 0 && !schemaData?.phone) {
       issues.push({
-        ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.PHONE_NOT_DETECTED,
+        ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.PHONE_NOT_DETECTED,
         affectedUrls: [url]
       });
     }
   }
   if (socialProfiles.length === 0) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.SOCIAL_PROFILES_NOT_LINKED,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.SOCIAL_PROFILES_NOT_LINKED,
       affectedUrls: [url]
     });
   }
@@ -99101,43 +99992,43 @@ async function analyzeSecurityHeaders2(url) {
     const hstsData = parseHSTS(hsts);
     if (!isHttps) {
       issues.push({
-        ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.NOT_HTTPS,
+        ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.NOT_HTTPS,
         affectedUrls: [url]
       });
     }
     if (isHttps && !hsts) {
       issues.push({
-        ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.HSTS_MISSING,
+        ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.HSTS_MISSING,
         affectedUrls: [url]
       });
     }
     if (!csp) {
       issues.push({
-        ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.CSP_MISSING,
+        ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.CSP_MISSING,
         affectedUrls: [url]
       });
     }
     if (!xFrameOptions) {
       issues.push({
-        ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.X_FRAME_OPTIONS_MISSING,
+        ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.X_FRAME_OPTIONS_MISSING,
         affectedUrls: [url]
       });
     }
     if (!xContentTypeOptions) {
       issues.push({
-        ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.X_CONTENT_TYPE_OPTIONS_MISSING,
+        ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.X_CONTENT_TYPE_OPTIONS_MISSING,
         affectedUrls: [url]
       });
     }
     if (!referrerPolicy) {
       issues.push({
-        ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.REFERRER_POLICY_MISSING,
+        ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.REFERRER_POLICY_MISSING,
         affectedUrls: [url]
       });
     }
     if (!permissionsPolicy) {
       issues.push({
-        ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.PERMISSIONS_POLICY_MISSING,
+        ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.PERMISSIONS_POLICY_MISSING,
         affectedUrls: [url]
       });
     }
@@ -99202,8 +100093,8 @@ function parseDate(dateStr) {
 }
 function calculateAgeInDays(date) {
   if (!date) return null;
-  const now = /* @__PURE__ */ new Date();
-  const diff = now.getTime() - date.getTime();
+  const now2 = /* @__PURE__ */ new Date();
+  const diff = now2.getTime() - date.getTime();
   return Math.floor(diff / (24 * 60 * 60 * 1e3));
 }
 function extractDatesFromHtml(html) {
@@ -99252,13 +100143,13 @@ async function analyzeContentFreshness(url, html) {
   const isStale = ageInDays !== null && ageInDays > 365;
   if (!lastModified) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.NO_LAST_MODIFIED,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.NO_LAST_MODIFIED,
       affectedUrls: [url]
     });
   }
   if (isStale) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.CONTENT_STALE,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.CONTENT_STALE,
       affectedUrls: [url],
       details: {
         ageInDays,
@@ -99271,7 +100162,7 @@ async function analyzeContentFreshness(url, html) {
   const isArticle = $("article").length > 0 || $('meta[property="og:type"][content="article"]').length > 0 || $('meta[property="article:published_time"]').length > 0;
   if (isArticle && !htmlDates.articleModifiedTime && !htmlDates.ogUpdatedTime) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.OG_UPDATED_TIME_MISSING,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.OG_UPDATED_TIME_MISSING,
       affectedUrls: [url]
     });
   }
@@ -99321,22 +100212,28 @@ function calculateMaxDepth($) {
   root.each((_, el) => traverse(el, 0));
   return maxDepth;
 }
+function mediaBlocksScreenRender(media) {
+  if (!media || !media.trim()) return true;
+  return media.toLowerCase().split(",").map((q) => q.trim()).some((q) => !/^(only\s+)?(print|speech|aural|braille|embossed|handheld|projection|tty|tv)\b/.test(q) && !/^not\s+(all|screen)\b/.test(q));
+}
 function findRenderBlockingResources($) {
   const css = [];
   const js = [];
-  $('head link[rel="stylesheet"]').each((_, el) => {
-    const href = $(el).attr("href");
-    const media = $(el).attr("media");
-    const disabled = $(el).attr("disabled");
-    if (href && media !== "print" && !disabled) {
-      css.push(href);
-    }
+  const loadedAsync = /* @__PURE__ */ new Set();
+  $("head link[onload][href]").each((_, el) => {
+    const $el = $(el);
+    const rel = ($el.attr("rel") || "").toLowerCase();
+    const asyncStylesheet = rel.includes("stylesheet") && !mediaBlocksScreenRender($el.attr("media"));
+    const preloadedStyle = rel.includes("preload") && ($el.attr("as") || "").toLowerCase() === "style";
+    if (asyncStylesheet || preloadedStyle) loadedAsync.add($el.attr("href"));
   });
-  $("head style").each((_, el) => {
-    const content = $(el).html();
-    if (content && content.trim().length > 100) {
-      css.push("[inline-style]");
-    }
+  $('head link[rel="stylesheet"]').each((_, el) => {
+    const $el = $(el);
+    const href = $el.attr("href");
+    const disabled = $el.attr("disabled") !== void 0;
+    if (!href || disabled || $el.closest("noscript").length > 0) return;
+    if (!mediaBlocksScreenRender($el.attr("media")) || loadedAsync.has(href)) return;
+    if (!css.includes(href)) css.push(href);
   });
   $("head script[src]").each((_, el) => {
     const src = $(el).attr("src");
@@ -99361,7 +100258,7 @@ function analyzeDOMStructure(html, url) {
   const criticalPathLength = renderBlockingResources.css.length + renderBlockingResources.js.length;
   if (nodeCount > DOM_SIZE_ERROR) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.DOM_SIZE_EXCESSIVE,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.DOM_SIZE_EXCESSIVE,
       severity: "error",
       affectedUrls: [url],
       details: {
@@ -99372,7 +100269,7 @@ function analyzeDOMStructure(html, url) {
     });
   } else if (nodeCount > DOM_SIZE_WARNING) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.DOM_SIZE_EXCESSIVE,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.DOM_SIZE_EXCESSIVE,
       affectedUrls: [url],
       details: {
         nodeCount,
@@ -99383,7 +100280,7 @@ function analyzeDOMStructure(html, url) {
   }
   if (maxDepth > DOM_DEPTH_WARNING) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.DOM_DEPTH_EXCESSIVE,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.DOM_DEPTH_EXCESSIVE,
       affectedUrls: [url],
       details: {
         maxDepth,
@@ -99393,13 +100290,13 @@ function analyzeDOMStructure(html, url) {
   }
   if (criticalPathLength > 0) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.RENDER_BLOCKING_RESOURCES,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.RENDER_BLOCKING_RESOURCES,
       affectedUrls: [url],
       details: {
         cssFiles: renderBlockingResources.css,
         jsFiles: renderBlockingResources.js,
         totalCount: criticalPathLength,
-        recommendation: criticalPathLength > 3 ? "Inline critical CSS and defer non-critical resources" : "Consider using async/defer for scripts"
+        recommendation: renderBlockingResources.css.length > 0 ? 'Inline the critical CSS and load the rest with media="print" onload, or preload it; add async or defer to the scripts' : "Add async or defer to the scripts"
       }
     });
   }
@@ -99467,8 +100364,8 @@ function extractImages2($, baseUrl) {
       isLazyLoaded: loading === "lazy" || $(el).attr("data-src") !== void 0
     });
     if (srcset) {
-      const srcsetUrls = srcset.split(",").map((s) => s.trim().split(" ")[0]);
-      for (const srcsetUrl of srcsetUrls) {
+      const srcsetUrls2 = srcset.split(",").map((s) => s.trim().split(" ")[0]);
+      for (const srcsetUrl of srcsetUrls2) {
         const srcsetFormat = getImageFormat(srcsetUrl);
         if (isModernFormat(srcsetFormat) && !images.some((img) => img.src === srcsetUrl)) {
           images.push({
@@ -99490,8 +100387,8 @@ function extractImages2($, baseUrl) {
     const srcset = $(el).attr("srcset") || "";
     const type = $(el).attr("type") || "";
     if (type.includes("webp") || type.includes("avif")) {
-      const srcsetUrls = srcset.split(",").map((s) => s.trim().split(" ")[0]);
-      for (const srcsetUrl of srcsetUrls) {
+      const srcsetUrls2 = srcset.split(",").map((s) => s.trim().split(" ")[0]);
+      for (const srcsetUrl of srcsetUrls2) {
         if (!images.some((img) => img.src === srcsetUrl)) {
           images.push({
             src: srcsetUrl,
@@ -99526,7 +100423,7 @@ function analyzeModernImages(html, url) {
   if (legacyFormatCount > 0 && !hasPictureElements && !hasSourceSet) {
     const legacyImages = uniqueImages.filter((img) => !img.isModernFormat && LEGACY_FORMATS.includes(img.format));
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.IMAGE_NOT_WEBP_AVIF,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.IMAGE_NOT_WEBP_AVIF,
       affectedUrls: legacyImages.slice(0, 10).map((img) => img.src),
       details: {
         legacyImageCount: legacyFormatCount,
@@ -99541,7 +100438,7 @@ function analyzeModernImages(html, url) {
   );
   if (imagesWithoutDimensions.length > 0) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.IMG_NO_DIMENSIONS,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.IMG_NO_DIMENSIONS,
       affectedUrls: imagesWithoutDimensions.slice(0, 10).map((img) => img.src),
       details: {
         count: imagesWithoutDimensions.length
@@ -99734,7 +100631,7 @@ function detectLibraries($, html, technologies, issues, url) {
     });
     if (version && VULNERABLE_JQUERY.some((v) => version.startsWith(v))) {
       issues.push({
-        ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.OUTDATED_JQUERY,
+        ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.OUTDATED_JQUERY,
         affectedUrls: [url],
         details: { version, recommendation: "Update to jQuery 3.5.0 or later" }
       });
@@ -100085,7 +100982,7 @@ function analyzeKeywords(html, url) {
   const potentialStuffing = totalWords >= 200 ? topKeywords.filter((k) => k.density > 4 && !isBrandWord(k.word)).map((k) => k.word) : [];
   if (potentialStuffing.length > 0) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.KEYWORD_STUFFING,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.KEYWORD_STUFFING,
       affectedUrls: [url],
       details: {
         keywords: potentialStuffing,
@@ -100100,7 +100997,7 @@ function analyzeKeywords(html, url) {
   const keywordsInTitle = topBodyKeywords.filter((k) => titleWords.includes(k));
   if (keywordsInTitle.length === 0 && topBodyKeywords.length > 0) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.NO_KEYWORDS_IN_TITLE,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.NO_KEYWORDS_IN_TITLE,
       affectedUrls: [url],
       details: {
         topKeywords: topBodyKeywords,
@@ -100112,7 +101009,7 @@ function analyzeKeywords(html, url) {
   const keywordsInH1 = topBodyKeywords.filter((k) => h1Words.includes(k));
   if (keywordsInH1.length === 0 && topBodyKeywords.length > 0 && h1) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.NO_KEYWORDS_IN_H1,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.NO_KEYWORDS_IN_H1,
       affectedUrls: [url],
       details: {
         topKeywords: topBodyKeywords,
@@ -100172,7 +101069,7 @@ async function checkAdsTxt(baseUrl) {
       timeout: 1e4,
       validateStatus: () => true
     });
-    if (response.status === 404 || response.status >= 400) {
+    if (response.status === 404 || response.status >= 400 || (0,chunk_SWTM7CDR/* looksLikeHtmlFallback */.Bp)(response.data, response.headers["content-type"])) {
       return {
         issues,
         data: { exists: false, valid: false, entries: 0, errors: [] }
@@ -100193,7 +101090,7 @@ async function checkAdsTxt(baseUrl) {
     const valid = errors.length === 0 && validEntries > 0;
     if (!valid && validEntries > 0) {
       issues.push({
-        ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.ADS_TXT_INVALID,
+        ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.ADS_TXT_INVALID,
         affectedUrls: [url],
         details: { errors, validEntries }
       });
@@ -100230,7 +101127,7 @@ async function checkDMARC(domain) {
       };
     } else {
       issues.push({
-        ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.DMARC_MISSING,
+        ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.DMARC_MISSING,
         affectedUrls: [domain]
       });
       return {
@@ -100240,7 +101137,7 @@ async function checkDMARC(domain) {
     }
   } catch {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.DMARC_MISSING,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.DMARC_MISSING,
       affectedUrls: [domain]
     });
     return {
@@ -100267,7 +101164,7 @@ async function checkSPF(domain) {
       };
     } else {
       issues.push({
-        ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.SPF_MISSING,
+        ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.SPF_MISSING,
         affectedUrls: [domain]
       });
       return {
@@ -100331,7 +101228,7 @@ function checkPlaintextEmails(html, url) {
   const uniqueEmails = [...new Set(filteredEmails)];
   if (uniqueEmails.length > 0) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.PLAINTEXT_EMAIL,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.PLAINTEXT_EMAIL,
       affectedUrls: [url],
       details: {
         emails: uniqueEmails,
@@ -100347,7 +101244,7 @@ function checkAppleTouchIcon(html, url) {
   const hasAppleTouchIcon = $('link[rel="apple-touch-icon"]').length > 0 || $('link[rel="apple-touch-icon-precomposed"]').length > 0;
   if (!hasAppleTouchIcon) {
     issues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.APPLE_TOUCH_ICON_MISSING,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.APPLE_TOUCH_ICON_MISSING,
       affectedUrls: [url]
     });
   }
@@ -100481,7 +101378,7 @@ function detectThirdPartyDomains(html, pageUrl) {
     } catch {
     }
   });
-  $("img[src]").each((_, el) => {
+  $("img[src]").not('[loading="lazy"], [fetchpriority="low"]').each((_, el) => {
     try {
       const src = $(el).attr("src");
       const url = new URL(src, pageUrl);
@@ -100545,6 +101442,81 @@ function findMissingPreconnects(thirdPartyDomains, existingHints) {
   }
   return [...new Set(missing2)];
 }
+var HERO_CONTAINER = /\b(hero|banner|masthead|jumbotron|splash|cover|showcase|lead-image|featured-image)\b/i;
+var NOT_HERO = /(logo|icon|avatar|badge|sprite|pixel|spacer|tracking|emoji|favicon|shields\.io)/i;
+var TRACKING_HOST = /(facebook\.com\/tr|google-analytics\.com|googletagmanager\.com|doubleclick\.net|bat\.bing\.com|pixel\.|analytics\.)/i;
+function numAttr(v) {
+  if (!v) return null;
+  const n = parseInt(v, 10);
+  return Number.isFinite(n) ? n : null;
+}
+function resolve(src, pageUrl) {
+  try {
+    return new URL(src, pageUrl).href;
+  } catch {
+    return src;
+  }
+}
+function firstSrcsetUrl(srcset) {
+  return srcset?.split(",")[0]?.trim().split(/\s+/)[0] || void 0;
+}
+function srcsetUrls(srcset) {
+  return (srcset || "").split(",").map((c) => c.trim().split(/\s+/)[0]).filter(Boolean);
+}
+function isSvg(src) {
+  return /\.svg(\?|#|$)/i.test(src) || /^data:image\/svg/i.test(src);
+}
+function findHeroImage(html, pageUrl) {
+  const $ = esm/* load */.Hh(html);
+  const preloaded = /* @__PURE__ */ new Set();
+  $('link[rel~="preload"][as="image"]').each((_, el) => {
+    const href = $(el).attr("href");
+    if (href) preloaded.add(resolve(href, pageUrl));
+    for (const u of srcsetUrls($(el).attr("imagesrcset"))) preloaded.add(resolve(u, pageUrl));
+  });
+  const isPreloaded = (urls) => urls.some((u) => preloaded.has(resolve(u, pageUrl)));
+  const hasHeroAncestor = (el) => $(el).parents().toArray().some((p) => HERO_CONTAINER.test(`${$(p).attr("class") || ""} ${$(p).attr("id") || ""}`));
+  let firstUndimensioned = null;
+  const imgs = $("body img").toArray();
+  for (const el of imgs) {
+    const $el = $(el);
+    const srcset = $el.attr("srcset") || $el.closest("picture").find("source").first().attr("srcset");
+    const src = $el.attr("src") || firstSrcsetUrl(srcset);
+    if (!src || src.startsWith("data:")) continue;
+    if (($el.attr("loading") || "").toLowerCase() === "lazy") continue;
+    if (isSvg(src)) continue;
+    if (TRACKING_HOST.test(src)) continue;
+    const label = `${src} ${$el.attr("class") || ""} ${$el.attr("id") || ""} ${$el.attr("alt") || ""}`;
+    if (NOT_HERO.test(label)) continue;
+    if ($el.closest("header, nav, footer, aside").length > 0 && !hasHeroAncestor(el)) continue;
+    const w = numAttr($el.attr("width"));
+    const h = numAttr($el.attr("height"));
+    if (w !== null && w < 200 || h !== null && h < 100) continue;
+    const style = ($el.attr("style") || "").replace(/\s/g, "");
+    if (/display:none|visibility:hidden/.test(style) || $el.attr("hidden") !== void 0) continue;
+    const prioritized = ($el.attr("fetchpriority") || "").toLowerCase() === "high" || isPreloaded([src, ...srcsetUrls(srcset)]);
+    const make = (reason) => ({ src, url: resolve(src, pageUrl), kind: "img", reason, prioritized });
+    if (prioritized) return make("fetchpriority-or-preloaded");
+    if (hasHeroAncestor(el)) return make("hero-container");
+    if (($el.attr("loading") || "").toLowerCase() === "eager") return make("loading-eager");
+    if (w !== null && w >= 400 || h !== null && h >= 300) return make("large-dimensions");
+    if (w === null && h === null && !firstUndimensioned) firstUndimensioned = make("first-content-image");
+  }
+  for (const el of $('body [style*="background"]').toArray()) {
+    const $el = $(el);
+    if (!HERO_CONTAINER.test(`${$el.attr("class") || ""} ${$el.attr("id") || ""}`)) continue;
+    const m = /url\(\s*['"]?([^'")]+)['"]?\s*\)/i.exec($el.attr("style") || "");
+    if (!m || m[1].startsWith("data:") || isSvg(m[1])) continue;
+    return {
+      src: m[1],
+      url: resolve(m[1], pageUrl),
+      kind: "background",
+      reason: "hero-background",
+      prioritized: isPreloaded([m[1]])
+    };
+  }
+  return firstUndimensioned;
+}
 function analyzeResourceHints(html, url) {
   const issues = [];
   const hints = extractResourceHints(html);
@@ -100585,18 +101557,18 @@ function analyzeResourceHints(html, url) {
     });
   }
   const $ = esm/* load */.Hh(html);
-  const hasHeroImage = $("img").first().length > 0;
-  const hasImagePreload = preload.some((p) => p.as === "image");
-  if (hasHeroImage && !hasImagePreload) {
+  const hero = findHeroImage(html, url);
+  if (hero && !hero.prioritized) {
     issues.push({
       code: "HERO_IMAGE_NOT_PRELOADED",
       severity: "notice",
       category: "performance",
       title: "Hero image not preloaded",
-      description: "Page has images but none are preloaded for faster LCP.",
+      description: `The likely LCP image ${hero.url} is neither preloaded nor marked fetchpriority="high".`,
       impact: "Preloading LCP images can improve Largest Contentful Paint.",
-      howToFix: 'Add <link rel="preload" href="hero-image.jpg" as="image"> for your LCP image.',
-      affectedUrls: [url]
+      howToFix: hero.kind === "img" ? `Add fetchpriority="high" to the hero <img>, or <link rel="preload" href="${hero.src}" as="image" fetchpriority="high"> on this page only. Preload only this image: it is the one the page renders.` : `Add <link rel="preload" href="${hero.src}" as="image" fetchpriority="high"> on this page only. Preload only this image: it is the one the page renders.`,
+      affectedUrls: [url],
+      details: { heroImage: hero.url, heroSrc: hero.src, kind: hero.kind, reason: hero.reason }
     });
   }
   const hasRenderBlockingCSS = $('link[rel="stylesheet"]').filter((_, el) => !$(el).attr("media") || $(el).attr("media") === "all").length > 0;
@@ -100652,6 +101624,95 @@ function analyzeResourceHints(html, url) {
       http2Push: false
     }
   };
+}
+async function checkPreloadTargets(html, pageUrl, options = {}) {
+  const fetchFn = options.fetchFn ?? fetch;
+  const timeoutMs = options.timeoutMs ?? 8e3;
+  const preloads = extractResourceHints(html).filter((h) => h.type === "preload");
+  const candidates = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const hint of preloads) {
+    let resolved;
+    try {
+      resolved = new URL(hint.href, pageUrl);
+    } catch {
+      continue;
+    }
+    if (resolved.protocol !== "http:" && resolved.protocol !== "https:") continue;
+    if (seen.has(resolved.href)) continue;
+    seen.add(resolved.href);
+    candidates.push({ href: hint.href, resolvedUrl: resolved.href, as: hint.as });
+    if (candidates.length >= 10) break;
+  }
+  if (candidates.length === 0) {
+    return { issues: [], data: { checked: [] } };
+  }
+  const checked = await Promise.all(
+    candidates.map(async (cand) => {
+      try {
+        let res = await fetchFn(cand.resolvedUrl, {
+          method: "HEAD",
+          headers: { "User-Agent": "RankCLI-Bot/1.0 (+https://rankcli.dev)" },
+          redirect: "follow",
+          signal: AbortSignal.timeout(timeoutMs)
+        });
+        if (res.status === 405 || res.status === 501) {
+          res = await fetchFn(cand.resolvedUrl, {
+            method: "GET",
+            headers: { "User-Agent": "RankCLI-Bot/1.0 (+https://rankcli.dev)" },
+            redirect: "follow",
+            signal: AbortSignal.timeout(timeoutMs)
+          });
+          await res.body?.cancel().catch(() => {
+          });
+        }
+        const contentType = (res.headers.get("content-type") || "").toLowerCase();
+        if (res.status >= 400) {
+          return {
+            ...cand,
+            status: res.status,
+            contentType: contentType || void 0,
+            ok: false,
+            reason: `HTTP ${res.status}`
+          };
+        }
+        const isDocumentPreload = (cand.as || "").toLowerCase() === "document";
+        if (!isDocumentPreload && (contentType.includes("text/html") || contentType.includes("application/xhtml+xml"))) {
+          return {
+            ...cand,
+            status: res.status,
+            contentType,
+            ok: false,
+            reason: `Returned ${contentType.split(";")[0]} for preload as="${cand.as || "unknown"}" (likely SPA fallback)`
+          };
+        }
+        return {
+          ...cand,
+          status: res.status,
+          contentType: contentType || void 0,
+          ok: true
+        };
+      } catch (err) {
+        return {
+          ...cand,
+          ok: false,
+          reason: err instanceof Error ? err.message : "Request failed"
+        };
+      }
+    })
+  );
+  const unreachable = checked.filter((c) => !c.ok);
+  const issues = [];
+  if (unreachable.length > 0) {
+    const summary = unreachable.map((c) => `${c.href} (${c.reason})`).join("; ");
+    issues.push({
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.PRELOAD_UNREACHABLE,
+      description: `Preloaded asset is unreachable: ${summary}.`,
+      affectedUrls: [pageUrl],
+      details: { unreachable }
+    });
+  }
+  return { issues, data: { checked } };
 }
 
 // src/audit/checks/indexnow.ts
@@ -100793,7 +101854,7 @@ async function getSSLCertificateAge(url) {
   } catch {
     return null;
   }
-  return new Promise((resolve2) => {
+  return new Promise((resolve3) => {
     try {
       const parsedUrl = new URL(url);
       const options = {
@@ -100807,21 +101868,21 @@ async function getSSLCertificateAge(url) {
         const cert = res.socket.getPeerCertificate?.();
         if (cert && cert.valid_from) {
           const validFrom = new Date(cert.valid_from);
-          const now = /* @__PURE__ */ new Date();
-          const ageDays = Math.floor((now.getTime() - validFrom.getTime()) / (1e3 * 60 * 60 * 24));
-          resolve2(ageDays);
+          const now2 = /* @__PURE__ */ new Date();
+          const ageDays = Math.floor((now2.getTime() - validFrom.getTime()) / (1e3 * 60 * 60 * 24));
+          resolve3(ageDays);
         } else {
-          resolve2(null);
+          resolve3(null);
         }
       });
-      req.on("error", () => resolve2(null));
+      req.on("error", () => resolve3(null));
       req.setTimeout(5e3, () => {
         req.destroy();
-        resolve2(null);
+        resolve3(null);
       });
       req.end();
     } catch {
-      resolve2(null);
+      resolve3(null);
     }
   });
 }
@@ -101391,7 +102452,8 @@ var FRAMEWORK_PATTERNS = {
   "Nuxt": [/__NUXT__/, /nuxt/, /_nuxt\//],
   "Gatsby": [/___gatsby/, /gatsby-/, /gatsby-image/],
   "Remix": [/__remix/, /remix/],
-  "SvelteKit": [/__sveltekit/, /svelte/],
+  // SvelteKit's runtime and build paths, not the bare word "svelte", which turns up in prose.
+  "SvelteKit": [/__sveltekit/, /\/_app\/immutable\//, /kit\.start\(/],
   "Angular Universal": [/ng-version/, /angular/],
   "React": [/react-root/, /data-reactroot/, /__REACT/],
   "Vue": [/data-v-/, /Vue\./, /__VUE/],
@@ -101412,6 +102474,9 @@ var CSR_INDICATORS = [
   // Empty Next.js (should have content)
   { pattern: /<div id="__nuxt"><\/div>/i, weight: 2 },
   // Empty Nuxt
+  // Nuxt with ssr: false still ships a __NUXT__ payload (which reads as SSR below), marked as
+  // not server-rendered.
+  { pattern: /data-ssr=["']false["']/i, weight: 4 },
   { pattern: /<main><\/main>/i, weight: 2 },
   { pattern: /<article><\/article>/i, weight: 2 },
   // Noscript warnings indicating JS dependency
@@ -101458,8 +102523,10 @@ function analyzeRendering(html) {
   const signals = [];
   const frameworkDetected = detectFramework2(html);
   let csrScore = 0;
+  let csrPatternMatched = false;
   for (const indicator of CSR_INDICATORS) {
     if (indicator.pattern.test(html)) {
+      csrPatternMatched = true;
       csrScore += indicator.weight;
       signals.push({
         indicator: indicator.pattern.toString(),
@@ -101479,22 +102546,26 @@ function analyzeRendering(html) {
       });
     }
   }
-  const mainContent = $('main, article, [role="main"], .content, #content').text();
-  const bodyText = $("body").text().replace(/\s+/g, " ").trim();
+  const $text = esm/* load */.Hh(html);
+  $text("script, style, noscript, template").remove();
+  const mainContent = $text('main, article, [role="main"], .content, #content').text();
+  const bodyText = $text("body").text().replace(/\s+/g, " ").trim();
   const mainContentCharCount = mainContent.length || bodyText.length;
+  const hasClientOnlyIndicators = $("[data-client-only], [client\\:only]").length > 0;
+  const SHELL_TEXT_MAX = 50;
+  const jsDependence = csrPatternMatched || frameworkDetected !== null || hasClientOnlyIndicators || $("script").length > 0 && bodyText.length < SHELL_TEXT_MAX;
   const hasContentInHTML = mainContentCharCount > 200;
-  if (!hasContentInHTML) {
+  if (!hasContentInHTML && jsDependence) {
     csrScore += 4;
     signals.push({
       indicator: `Body text only ${mainContentCharCount} chars`,
       suggests: "csr",
       weight: 4
     });
-  } else {
+  } else if (hasContentInHTML) {
     ssrScore += 2;
   }
   const hasHydrationMarkers = /__NEXT_DATA__|__NUXT__|data-reactroot|data-server-rendered/.test(html);
-  const hasClientOnlyIndicators = $("[data-client-only], [client\\:only]").length > 0;
   let metaManagement = null;
   for (const { name, pattern } of META_MANAGEMENT_PATTERNS) {
     if (pattern.test(html)) {
@@ -101550,7 +102621,7 @@ function analyzeRendering(html) {
   }
   const recommendations = generateRecommendations2(
     renderingMethod,
-    hasContentInHTML,
+    hasContentInHTML || !jsDependence,
     mainContentCharCount,
     frameworkDetected
   );
@@ -101562,6 +102633,7 @@ function analyzeRendering(html) {
     hasContentInHTML,
     hasHydrationMarkers,
     hasClientOnlyIndicators,
+    jsDependence,
     mainContentCharCount,
     recommendations,
     metaManagement,
@@ -101614,12 +102686,32 @@ function generateRecommendations2(renderingMethod, hasContentInHTML, charCount, 
   }
   return recommendations;
 }
+function renderingFix(framework) {
+  switch (framework) {
+    case "SvelteKit":
+      return "Server rendering is turned off. Remove `export const ssr = false` from src/routes/+layout.ts (or the +page.ts that sets it), or prerender the page with `export const prerender = true`. Keep browser-only code in onMount or behind `browser` from $app/environment.";
+    case "Nuxt":
+      return "Server rendering is turned off. Remove `ssr: false` from nuxt.config.ts (or set `routeRules: { '/**': { prerender: true } }`, or build with `nuxi generate`). Wrap browser-only components in <ClientOnly> instead of disabling SSR for the whole app.";
+    case "Next.js":
+      return 'Render the page on the server: move "use client" down from the page to the interactive components, drop `dynamic(..., { ssr: false })` around page content, and set the title and description with `export const metadata` or `generateMetadata`.';
+    case "Angular Universal":
+      return "Add server rendering or prerendering: `ng add @angular/ssr`, then prerender the routes that should be indexed.";
+    case "Astro":
+      return "Render the content in the .astro page instead of a `client:only` component; keep client directives for the interactive parts.";
+    case "React":
+      return "Use Vike (vike.dev) to add SSR/SSG to your Vite React app: npm install vike vike-react, then follow the setup guide. Alternatively, migrate to Next.js or Remix.";
+    case "Vue":
+      return "Use Vike (vike.dev) to add SSR/SSG to your Vite Vue app: npm install vike vike-vue, then follow the setup guide. Alternatively, migrate to Nuxt.";
+    default:
+      return "Use Vike (vike.dev) for SSR/SSG with Vite-based frameworks, or use a framework with built-in SSR support (Next.js, Nuxt, Remix, SvelteKit).";
+  }
+}
 function analyzeClientRendering(html, url) {
   const $ = esm/* load */.Hh(html);
   const issues = [];
   const analysis = analyzeRendering(html);
   if (analysis.renderingMethod === "csr" && analysis.confidence !== "low") {
-    const howToFixByFramework = analysis.frameworkDetected === "React" ? "Use Vike (vike.dev) to add SSR/SSG to your Vite React app: npm install vike vike-react, then follow the setup guide. Alternatively, migrate to Next.js or Remix." : analysis.frameworkDetected === "Vue" ? "Use Vike (vike.dev) to add SSR/SSG to your Vite Vue app: npm install vike vike-vue, then follow the setup guide. Alternatively, migrate to Nuxt." : "Use Vike (vike.dev) for SSR/SSG with Vite-based frameworks, or use a framework with built-in SSR support (Next.js, Nuxt, Remix, SvelteKit).";
+    const howToFixByFramework = renderingFix(analysis.frameworkDetected);
     issues.push({
       code: "CLIENT_SIDE_RENDERING",
       severity: "error",
@@ -101636,7 +102728,7 @@ function analyzeClientRendering(html, url) {
       }
     });
   }
-  if (!analysis.hasContentInHTML) {
+  if (!analysis.hasContentInHTML && analysis.jsDependence) {
     issues.push({
       code: "EMPTY_BODY_CONTENT",
       severity: "error",
@@ -101644,7 +102736,7 @@ function analyzeClientRendering(html, url) {
       title: "Very little content in initial HTML",
       description: `Only ${analysis.mainContentCharCount} characters of text found in the HTML. Content may be loaded via JavaScript.`,
       impact: "Search engines prioritize content in the initial HTML response. JavaScript-loaded content may be missed or delayed.",
-      howToFix: "Ensure main page content is present in the server-rendered HTML, not loaded via JavaScript after page load.",
+      howToFix: analysis.frameworkDetected ? renderingFix(analysis.frameworkDetected) : "Ensure main page content is present in the server-rendered HTML, not loaded via JavaScript after page load.",
       affectedUrls: [url],
       details: {
         charCount: analysis.mainContentCharCount,
@@ -101690,7 +102782,7 @@ function analyzeClientRendering(html, url) {
       });
     }
   }
-  if (analysis.aiAccessibility.aiReadableScore < 50) {
+  if (analysis.aiAccessibility.aiReadableScore < 50 && analysis.jsDependence) {
     issues.push({
       code: "AI_LOW_HTML_READABILITY",
       severity: "warning",
@@ -102301,9 +103393,9 @@ function lookupSiteVerification(url) {
     return Promise.resolve(UNCHECKED);
   }
   const host = parsed.hostname.toLowerCase();
-  const now = Date.now();
+  const now2 = Date.now();
   const cached = cache.get(host);
-  if (cached && cached.expires > now) return cached.result;
+  if (cached && cached.expires > now2) return cached.result;
   const result = Promise.all([readTxtRecords(host), fetchBingSiteAuth(parsed.origin)]).then(
     ([txt, bingSiteAuthFile]) => ({
       dnsChecked: txt.checked,
@@ -102312,7 +103404,7 @@ function lookupSiteVerification(url) {
       bingSiteAuthFile
     })
   );
-  cache.set(host, { expires: now + CACHE_TTL_MS, result });
+  cache.set(host, { expires: now2 + CACHE_TTL_MS, result });
   return result;
 }
 var resolveTxtLoader;
@@ -102351,8 +103443,8 @@ async function readTxtRecords(host) {
 var NO_RECORD_CODES = /* @__PURE__ */ new Set(["ENODATA", "ENOTFOUND"]);
 async function resolveTxtWithin(resolveTxt, name) {
   let timer;
-  const timeout = new Promise((resolve2) => {
-    timer = setTimeout(() => resolve2(null), DNS_TIMEOUT_MS);
+  const timeout = new Promise((resolve3) => {
+    timer = setTimeout(() => resolve3(null), DNS_TIMEOUT_MS);
   });
   try {
     return await Promise.race([
@@ -102380,12 +103472,256 @@ async function fetchBingSiteAuth(origin) {
   }
 }
 
+// src/audit/discovery/link-crawler.ts
+var HIGH_PRIORITY_PATTERNS = [
+  /^\/(pricing|about|features|contact|demo|signup|login|blog)\/?$/i,
+  /^\/(products?|services?|solutions?|plans?)\/?$/i,
+  /^\/(docs?|documentation|help|support|faq)\/?$/i,
+  /^\/(careers?|jobs?|team|company)\/?$/i
+];
+var MEDIUM_PRIORITY_PATTERNS = [
+  /^\/(privacy|terms|legal|security)\/?$/i,
+  /^\/[a-z0-9-]+\/?$/i
+  // Top-level pages
+];
+var EXCLUDE_PATTERNS = [
+  /\.(png|jpg|jpeg|gif|svg|webp|avif|bmp|ico|pdf|zip|tar|gz)(?:[?#]|$)/i,
+  // Images & archives
+  /\.(woff|woff2|ttf|otf|eot|css|js|mjs|cjs|map|mp4|webm|mp3|wav|ogg)(?:[?#]|$)/i,
+  // Fonts, scripts, styles, media
+  /\.(json|xml|txt|webmanifest|rss|atom)(?:[?#]|$)/i,
+  // Data files (not HTML)
+  /^(mailto:|tel:|javascript:|#)/i,
+  // Non-HTTP
+  /\/(api|_next|static|assets|cdn|cdn-cgi)\//i,
+  // Technical & Cloudflare runtime paths
+  /[?&](utm_|ref=|source=)/i,
+  // Tracking params
+  // Feeds and APIs with no file extension: WordPress serves RSS at /feed/ and JSON at /wp-json/,
+  // and auditing them as pages produced "missing H1/title/viewport" errors (rankcli #34, item 1).
+  /\/(feed|rss|atom)\/?(?:[?#]|$)/i,
+  /\/wp-json(?:[/?#]|$)/i,
+  /\/wp-admin\//i,
+  /\/(xmlrpc|wp-login|wp-cron|wp-comments-post)\.php/i,
+  /[?&](feed|rest_route)=/i
+];
+function extractLinks3(html, baseUrl) {
+  const base = new URL(baseUrl);
+  const links = /* @__PURE__ */ new Set();
+  const hrefRegex = /<a\b[^>]*?\bhref=["']([^"']+)["']/gi;
+  let match;
+  while ((match = hrefRegex.exec(html)) !== null) {
+    try {
+      const href = match[1];
+      if (!href.trim()) {
+        continue;
+      }
+      if (EXCLUDE_PATTERNS.some((pattern) => pattern.test(href))) {
+        continue;
+      }
+      const url = new URL(href, baseUrl);
+      if (url.hostname !== base.hostname) {
+        continue;
+      }
+      const normalized = normalizeUrl3(url);
+      if (normalized) {
+        links.add(normalized);
+      }
+    } catch {
+    }
+  }
+  return Array.from(links);
+}
+var extractInternalLinks2 = extractLinks3;
+function normalizeUrl3(url) {
+  url.hash = "";
+  const paramsToRemove = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "ref", "source"];
+  for (const param of paramsToRemove) {
+    url.searchParams.delete(param);
+  }
+  let pathname = url.pathname;
+  if (pathname.length > 1 && pathname.endsWith("/")) {
+    pathname = pathname.slice(0, -1);
+  }
+  if (pathname === "" || pathname === "/") {
+    return null;
+  }
+  return `${url.protocol}//${url.host}${pathname}${url.search}`;
+}
+function calculatePriority(url) {
+  try {
+    const pathname = new URL(url).pathname;
+    for (const pattern of HIGH_PRIORITY_PATTERNS) {
+      if (pattern.test(pathname)) {
+        return 9;
+      }
+    }
+    for (const pattern of MEDIUM_PRIORITY_PATTERNS) {
+      if (pattern.test(pathname)) {
+        return 6;
+      }
+    }
+    const depth = (pathname.match(/\//g) || []).length;
+    if (depth >= 3) {
+      return 2;
+    }
+    if (depth === 2) {
+      return 4;
+    }
+    return 5;
+  } catch {
+    return 1;
+  }
+}
+function discoverPagesFromLinks(baseUrl, html, maxPages = 5) {
+  const links = extractLinks3(html, baseUrl);
+  const pages = links.map((url) => ({
+    url,
+    source: "internal-link",
+    priority: calculatePriority(url)
+  }));
+  pages.sort((a, b) => b.priority - a.priority);
+  return pages.slice(0, maxPages);
+}
+function parseSitemap(xml, baseUrl) {
+  const pages = [];
+  const base = new URL(baseUrl);
+  const locRegex = /<loc>([^<]+)<\/loc>/gi;
+  let match;
+  while ((match = locRegex.exec(xml)) !== null) {
+    try {
+      const url = new URL(match[1]);
+      if (url.hostname !== base.hostname) {
+        continue;
+      }
+      if (EXCLUDE_PATTERNS.some((pattern) => pattern.test(url.pathname))) {
+        continue;
+      }
+      pages.push({
+        url: url.href,
+        source: "sitemap",
+        priority: calculatePriority(url.href)
+      });
+    } catch {
+    }
+  }
+  return pages;
+}
+function mergePages(...pageSets) {
+  const seen = /* @__PURE__ */ new Map();
+  for (const pages of pageSets) {
+    for (const page of pages) {
+      const existing = seen.get(page.url);
+      if (!existing || page.priority > existing.priority) {
+        seen.set(page.url, page);
+      }
+    }
+  }
+  return Array.from(seen.values()).sort((a, b) => b.priority - a.priority);
+}
+
+// src/audit/discovery/sitemap.ts
+var MAX_CHILD_SITEMAPS = 5;
+var MAX_SITEMAP_BYTES = 2 * 1024 * 1024;
+async function fetchText(url, timeout, maxBytes) {
+  try {
+    const response = await (0,chunk_SWTM7CDR/* httpGet */.lx)(url, { timeout, validateStatus: () => true, maxBytes });
+    if (response.status !== 200) return null;
+    const body = typeof response.data === "string" ? response.data : "";
+    if ((0,chunk_SWTM7CDR/* looksLikeHtmlFallback */.Bp)(body, response.headers["content-type"])) return null;
+    return body;
+  } catch {
+    return null;
+  }
+}
+async function sitemapsFromRobots(base, timeout) {
+  const robots = await fetchText(new URL("/robots.txt", base).href, timeout, 64 * 1024);
+  if (!robots) return [];
+  const urls = [];
+  for (const line of robots.split("\n")) {
+    const m = line.match(/^\s*sitemap:\s*(\S+)/i);
+    if (!m) continue;
+    try {
+      urls.push(new URL(m[1], base).href);
+    } catch {
+    }
+  }
+  return urls;
+}
+function childSitemaps(xml) {
+  const urls = [];
+  const re = /<loc>\s*([^<\s]+)\s*<\/loc>/gi;
+  let m;
+  while ((m = re.exec(xml)) !== null) urls.push(m[1]);
+  return urls;
+}
+var isSitemapXml = (xml) => /<urlset|<sitemapindex/i.test(xml);
+async function discoverPagesFromSitemap(baseUrl, maxPages, options = {}) {
+  const result = { pages: [], sitemapsRead: 0, urls: [], complete: false };
+  if (maxPages <= 0) return result;
+  const timeout = options.timeout ?? 1e4;
+  const base = new URL(baseUrl);
+  const candidates = [
+    ...await sitemapsFromRobots(base, timeout),
+    new URL("/sitemap.xml", base).href,
+    new URL("/sitemap_index.xml", base).href,
+    new URL("/sitemap-index.xml", base).href
+  ];
+  const seen = /* @__PURE__ */ new Set();
+  let pages = [];
+  let truncated = false;
+  for (const candidate of candidates) {
+    if (seen.has(candidate)) continue;
+    seen.add(candidate);
+    const xml = await fetchText(candidate, timeout, MAX_SITEMAP_BYTES);
+    if (!xml || !isSitemapXml(xml)) continue;
+    result.sitemapsRead++;
+    result.sitemapUrl ??= candidate;
+    if (/<sitemapindex/i.test(xml)) {
+      const children = childSitemaps(xml);
+      if (children.length > MAX_CHILD_SITEMAPS) truncated = true;
+      for (const child of children.slice(0, MAX_CHILD_SITEMAPS)) {
+        if (seen.has(child)) continue;
+        seen.add(child);
+        const childXml = await fetchText(child, timeout, MAX_SITEMAP_BYTES);
+        if (!childXml || !isSitemapXml(childXml)) continue;
+        result.sitemapsRead++;
+        pages = mergePages(pages, parseSitemap(childXml, baseUrl));
+        if (pages.length >= maxPages) {
+          truncated = true;
+          break;
+        }
+      }
+    } else {
+      pages = mergePages(pages, parseSitemap(xml, baseUrl));
+    }
+    if (pages.length >= maxPages) {
+      truncated = true;
+      break;
+    }
+  }
+  const pathOf = (url) => {
+    try {
+      const u = new URL(url);
+      return (u.pathname.replace(/\/+$/, "") || "/") + u.search;
+    } catch {
+      return url;
+    }
+  };
+  const root = pathOf(baseUrl);
+  const own = pages.filter((p) => pathOf(p.url) !== root);
+  result.pages = own.slice(0, maxPages);
+  result.urls = own.map((p) => p.url);
+  result.complete = result.sitemapsRead > 0 && !truncated;
+  return result;
+}
+
 // src/audit/checks/bing-optimization.ts
 async function analyzeBingOptimization(html, url) {
   const issues = [];
   const $ = esm/* load */.Hh(html);
   const parsedUrl = new URL(url);
-  const baseUrl = `${parsedUrl.protocol}//${parsedUrl.hostname}`;
+  const baseUrl = parsedUrl.origin;
   const detectedIssues = [];
   const bingMetaTag = $('meta[name="msvalidate.01"]').attr("content");
   const hasBingMetaTag = !!bingMetaTag && bingMetaTag.length > 0;
@@ -102435,8 +103771,8 @@ async function analyzeBingOptimization(html, url) {
   });
   let bingSitemapAccessible = false;
   try {
-    const sitemapResponse = await (0,chunk_SWTM7CDR/* httpGet */.lx)(`${baseUrl}/sitemap.xml`, { timeout: 5e3 });
-    bingSitemapAccessible = sitemapResponse.status === 200 && sitemapResponse.data.includes("<?xml");
+    const sitemap2 = await discoverPagesFromSitemap(baseUrl, 1, { timeout: 5e3 });
+    bingSitemapAccessible = !!sitemap2.sitemapUrl;
   } catch {
   }
   if (!hasBingMetaTag && !hasBingSiteAuth && !hasBingDnsRecord) {
@@ -102507,7 +103843,13 @@ var EXTENDED_DIRECTIVES = [
   "request-rate"
   // Some crawlers
 ];
-var ALL_DIRECTIVES = [...STANDARD_DIRECTIVES, ...EXTENDED_DIRECTIVES];
+var AI_PREFERENCE_DIRECTIVES = [
+  "content-signal",
+  // https://contentsignals.org, written by Cloudflare's managed robots.txt
+  "content-usage"
+  // IETF AI Preferences draft
+];
+var ALL_DIRECTIVES = [...STANDARD_DIRECTIVES, ...EXTENDED_DIRECTIVES, ...AI_PREFERENCE_DIRECTIVES];
 async function validateRobotsTxt(url) {
   const issues = [];
   const parsedUrl = new URL(url);
@@ -102788,18 +104130,16 @@ function extractLlmsTxtLinks(content, baseUrl) {
   }
   return urls;
 }
-async function findBrokenLinks(urls) {
+async function findBrokenLinks(urls, baseUrl) {
   const toCheck = urls.slice(0, MAX_LINKS_TO_CHECK);
+  const ownHost = new URL(baseUrl).hostname.replace(/^www\./, "");
   const results = await Promise.all(
     toCheck.map(async (linkUrl) => {
       try {
-        const response = await (0,chunk_SWTM7CDR/* httpGet */.lx)(linkUrl, {
-          timeout: 8e3,
-          validateStatus: () => true
-        });
-        return response.status >= 400 ? linkUrl : null;
+        return await isDefinitelyBroken(linkUrl) ? linkUrl : null;
       } catch {
-        return linkUrl;
+        const sameHost = new URL(linkUrl).hostname.replace(/^www\./, "") === ownHost;
+        return sameHost ? linkUrl : null;
       }
     })
   );
@@ -102920,7 +104260,7 @@ async function analyzeLlmsTxt(url) {
       });
     }
     if (structure.hasLinks && content) {
-      brokenLinks = await findBrokenLinks(extractLlmsTxtLinks(content, baseUrl));
+      brokenLinks = await findBrokenLinks(extractLlmsTxtLinks(content, baseUrl), baseUrl);
       if (brokenLinks.length > 0) {
         issues.push({
           code: "AI_LLMS_TXT_BROKEN_LINKS",
@@ -102979,149 +104319,6 @@ function analyzeStructure(content) {
     hasLinks,
     linkCount
   };
-}
-
-// src/audit/discovery/link-crawler.ts
-var HIGH_PRIORITY_PATTERNS = [
-  /^\/(pricing|about|features|contact|demo|signup|login|blog)\/?$/i,
-  /^\/(products?|services?|solutions?|plans?)\/?$/i,
-  /^\/(docs?|documentation|help|support|faq)\/?$/i,
-  /^\/(careers?|jobs?|team|company)\/?$/i
-];
-var MEDIUM_PRIORITY_PATTERNS = [
-  /^\/(privacy|terms|legal|security)\/?$/i,
-  /^\/[a-z0-9-]+\/?$/i
-  // Top-level pages
-];
-var EXCLUDE_PATTERNS = [
-  /\.(png|jpg|jpeg|gif|svg|webp|ico|pdf|zip|tar|gz)$/i,
-  // Images & archives
-  /\.(json|xml|txt|webmanifest|rss|atom)$/i,
-  // Data files (not HTML)
-  /^(mailto:|tel:|javascript:|#)/i,
-  // Non-HTTP
-  /\/(api|_next|static|assets|cdn)\//i,
-  // Technical paths
-  /[?&](utm_|ref=|source=)/i
-  // Tracking params
-];
-function extractLinks3(html, baseUrl) {
-  const base = new URL(baseUrl);
-  const links = /* @__PURE__ */ new Set();
-  const hrefRegex = /href=["']([^"']+)["']/gi;
-  let match;
-  while ((match = hrefRegex.exec(html)) !== null) {
-    try {
-      const href = match[1];
-      if (EXCLUDE_PATTERNS.some((pattern) => pattern.test(href))) {
-        continue;
-      }
-      let url;
-      if (href.startsWith("http://") || href.startsWith("https://")) {
-        url = new URL(href);
-      } else if (href.startsWith("/")) {
-        url = new URL(href, base);
-      } else {
-        continue;
-      }
-      if (url.hostname !== base.hostname) {
-        continue;
-      }
-      const normalized = normalizeUrl3(url);
-      if (normalized) {
-        links.add(normalized);
-      }
-    } catch {
-    }
-  }
-  return Array.from(links);
-}
-var extractInternalLinks2 = extractLinks3;
-function normalizeUrl3(url) {
-  url.hash = "";
-  const paramsToRemove = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "ref", "source"];
-  for (const param of paramsToRemove) {
-    url.searchParams.delete(param);
-  }
-  let pathname = url.pathname;
-  if (pathname.length > 1 && pathname.endsWith("/")) {
-    pathname = pathname.slice(0, -1);
-  }
-  if (pathname === "" || pathname === "/") {
-    return null;
-  }
-  return `${url.protocol}//${url.hostname}${pathname}${url.search}`;
-}
-function calculatePriority(url) {
-  try {
-    const pathname = new URL(url).pathname;
-    for (const pattern of HIGH_PRIORITY_PATTERNS) {
-      if (pattern.test(pathname)) {
-        return 9;
-      }
-    }
-    for (const pattern of MEDIUM_PRIORITY_PATTERNS) {
-      if (pattern.test(pathname)) {
-        return 6;
-      }
-    }
-    const depth = (pathname.match(/\//g) || []).length;
-    if (depth >= 3) {
-      return 2;
-    }
-    if (depth === 2) {
-      return 4;
-    }
-    return 5;
-  } catch {
-    return 1;
-  }
-}
-function discoverPagesFromLinks(baseUrl, html, maxPages = 5) {
-  const links = extractLinks3(html, baseUrl);
-  const pages = links.map((url) => ({
-    url,
-    source: "internal-link",
-    priority: calculatePriority(url)
-  }));
-  pages.sort((a, b) => b.priority - a.priority);
-  return pages.slice(0, maxPages);
-}
-function parseSitemap(xml, baseUrl) {
-  const pages = [];
-  const base = new URL(baseUrl);
-  const locRegex = /<loc>([^<]+)<\/loc>/gi;
-  let match;
-  while ((match = locRegex.exec(xml)) !== null) {
-    try {
-      const url = new URL(match[1]);
-      if (url.hostname !== base.hostname) {
-        continue;
-      }
-      if (EXCLUDE_PATTERNS.some((pattern) => pattern.test(url.pathname))) {
-        continue;
-      }
-      pages.push({
-        url: url.href,
-        source: "sitemap",
-        priority: calculatePriority(url.href)
-      });
-    } catch {
-    }
-  }
-  return pages;
-}
-function mergePages(...pageSets) {
-  const seen = /* @__PURE__ */ new Map();
-  for (const pages of pageSets) {
-    for (const page of pages) {
-      const existing = seen.get(page.url);
-      if (!existing || page.priority > existing.priority) {
-        seen.set(page.url, page);
-      }
-    }
-  }
-  return Array.from(seen.values()).sort((a, b) => b.priority - a.priority);
 }
 
 // src/audit/checks/html-compliance.ts
@@ -103745,6 +104942,7 @@ function analyzeDomSize(html, url) {
   let widestSelector = "";
   allElements.each((_, element) => {
     const $el = $(element);
+    if (element.type === "tag" && ["html", "head", "noscript"].includes(element.name)) return;
     const directChildren = $el.children().length;
     if (directChildren > maxChildren) {
       maxChildren = directChildren;
@@ -104317,7 +105515,7 @@ async function analyzeAssetMinification(html, url) {
   });
   await Promise.race([
     Promise.all([...cssPromises, ...jsPromises]),
-    new Promise((resolve2) => setTimeout(resolve2, 8e3))
+    new Promise((resolve3) => setTimeout(resolve3, 8e3))
     // 8s overall timeout
   ]);
   const unminifiedCss = cssFiles.filter((f) => !f.isMinified);
@@ -104834,7 +106032,7 @@ async function analyzeDirectoryListing(url) {
   });
   await Promise.race([
     Promise.all(checkPromises),
-    new Promise((resolve2) => setTimeout(resolve2, 8e3))
+    new Promise((resolve3) => setTimeout(resolve3, 8e3))
     // 8s overall timeout
   ]);
   const directoryListingEnabled = vulnerableDirectories.length > 0;
@@ -105420,7 +106618,7 @@ async function analyzeTrackingVerification(html, url) {
   const jsonLdScripts = $('script[type="application/ld+json"]');
   const hasMicrodata = $('[itemtype*="schema.org"]').length > 0;
   const hasJsonLd = jsonLdScripts.length > 0;
-  const schemaTypes = [];
+  const schemaTypes2 = [];
   let hasValidJson = true;
   jsonLdScripts.each((_, el) => {
     try {
@@ -105428,7 +106626,7 @@ async function analyzeTrackingVerification(html, url) {
       if (content) {
         const parsed = JSON.parse(content);
         if (parsed["@type"]) {
-          schemaTypes.push(parsed["@type"]);
+          schemaTypes2.push(parsed["@type"]);
         }
       }
     } catch {
@@ -105442,24 +106640,12 @@ async function analyzeTrackingVerification(html, url) {
     gsc: { verified: hasGscVerification, verificationCode: gscMeta, source: gscSource },
     bing: { verified: hasBingVerification, verificationCode: bingMeta, source: bingSource },
     dnsChecked: verification.dnsChecked,
-    schemaOrg: { detected: hasJsonLd || hasMicrodata, types: schemaTypes, hasValidJson },
+    schemaOrg: { detected: hasJsonLd || hasMicrodata, types: schemaTypes2, hasValidJson },
     sitemap: { inRobotsTxt: false }
     // Set later if we check robots.txt
   };
   if (!hasGscVerification) {
     const dnsChecked = verification.dnsChecked;
-    issues.push({
-      code: "GSC_VERIFICATION_MISSING",
-      // A notice: a site verified by DNS, Google Analytics or Tag Manager leaves no trace here.
-      severity: "notice",
-      category: "on-page",
-      title: dnsChecked ? "Google Search Console verification not found" : "Google Search Console verification not visible in the HTML",
-      description: dnsChecked ? "No google-site-verification meta tag in the HTML and no google-site-verification TXT record on the domain. GSC provides essential data about your search performance." : "No google-site-verification meta tag in the HTML. The site may be verified through a DNS TXT record instead, which this run could not check. GSC provides essential data about your search performance.",
-      impact: "Missing critical insights into Google search visibility, impressions, and clicks.",
-      howToFix: dnsChecked ? "Verify the site in Google Search Console: add the meta tag to <head>, or a TXT record to the domain's DNS. Get it from search.google.com/search-console." : "If the site is not yet verified in Google Search Console, add the meta tag to <head> or a TXT record to the domain's DNS. Get it from search.google.com/search-console.",
-      affectedUrls: [url],
-      details: { dnsChecked }
-    });
   }
   if (!hasBingVerification) {
     const dnsChecked = verification.dnsChecked;
@@ -105558,8 +106744,7 @@ var REDUNDANT_WHEN_PRESENT = [
   },
   { keep: "NO_ORGANIZATION_SCHEMA", drop: ["ORGANIZATION_SCHEMA_MISSING"] },
   // No title, no H1: the findings about their wording are implied.
-  { keep: "TITLE_MISSING", drop: ["LOW_CTR_POTENTIAL", "NO_KEYWORDS_IN_TITLE", "TITLE_TOO_SHORT"] },
-  { keep: "META_DESC_MISSING", drop: ["LOW_CTR_POTENTIAL"] },
+  { keep: "TITLE_MISSING", drop: ["NO_KEYWORDS_IN_TITLE", "TITLE_TOO_SHORT"] },
   { keep: "H1_MISSING", drop: ["NO_VISIBLE_HEADLINE", "NO_KEYWORDS_IN_H1", "H1_MISSING_KEYWORD"] },
   // Client-side rendering, diagnosed once. CLIENT_SIDE_RENDERING carries the per-framework fix.
   {
@@ -105572,7 +106757,9 @@ var REDUNDANT_WHEN_PRESENT = [
       "EMPTY_BODY_CONTENT",
       "HIGH_JS_RENDERING_RATIO",
       "AI_LOW_HTML_READABILITY",
-      "NAV_NOT_IN_HTML"
+      "NAV_NOT_IN_HTML",
+      // The Nuxt recipe's finding for the same shell; CLIENT_SIDE_RENDERING now carries its fix.
+      "NUXT_SPA_MODE"
     ]
   },
   // An empty body has no vocabulary to be undiverse.
@@ -105580,8 +106767,7 @@ var REDUNDANT_WHEN_PRESENT = [
   { keep: "THIN_CONTENT", drop: ["LOW_DWELL_TIME_CONTENT"] },
   { keep: "NO_INTERNAL_LINKS", drop: ["NO_CONTENT_INTERNAL_LINKS", "HIGH_ORPHAN_RISK", "LINKS_NO_INTERNAL"] },
   // No testimonials on the page, said once instead of six times.
-  { keep: "NO_SOCIAL_PROOF", drop: ["BOFU_NO_SOCIAL_PROOF", "AI_NO_TESTIMONIALS", "AI_NO_REVIEW_INTEGRATION", "AI_NO_REVIEW_PLATFORMS", "AI_WEAK_REVIEW_ECOSYSTEM"] },
-  { keep: "AI_NO_TESTIMONIALS", drop: ["AI_NO_REVIEW_INTEGRATION", "AI_NO_REVIEW_PLATFORMS", "AI_WEAK_REVIEW_ECOSYSTEM"] }
+  { keep: "NO_SOCIAL_PROOF", drop: ["BOFU_NO_SOCIAL_PROOF"] }
   // The brand-score composite restates the brand-definition finding it is built from.
 ];
 function dedupeIssues(issues) {
@@ -105611,6 +106797,20 @@ function dedupeIssues(issues) {
 
 // src/audit/engine.ts
 var HOST_ONLY_CODES = /* @__PURE__ */ new Set(["HSTS_MISSING", "UNCOMPRESSED", "NO_CACHE", "SLOW_TTFB", "SLOW_PAGE"]);
+var NOINDEX_KEPT_CATEGORIES = /* @__PURE__ */ new Set([
+  "crawlability",
+  "indexability",
+  "security",
+  "performance",
+  "mobile",
+  "accessibility",
+  "images",
+  "technical",
+  "framework",
+  "cdn"
+]);
+var NOINDEX_DROPPED_CODE = /CANONICAL|CLIENT_SIDE_RENDERING|_CSR_|SPA_WITHOUT_SSR|ANGULAR_NO_UNIVERSAL|EMPTY_BODY_CONTENT|HIGH_JS_RENDERING_RATIO|NAV_NOT_IN_HTML/;
+var keptOnNoindexPage = (issue) => NOINDEX_KEPT_CATEGORIES.has(issue.category) && !NOINDEX_DROPPED_CODE.test(issue.code) || /^BROKEN_/.test(issue.code);
 function sameUrl(a, b) {
   try {
     const ua = new URL(a);
@@ -105686,7 +106886,7 @@ async function runFullAudit(options) {
   if (statusCode >= 400) {
     const blocked = statusCode === 401 || statusCode === 403 || statusCode === 429;
     allIssues.push({
-      ...chunk_ZNDXIGWA/* ISSUE_DEFINITIONS */.rB.HTTP_ERROR_STATUS,
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.HTTP_ERROR_STATUS,
       title: `Page returns HTTP ${statusCode}`,
       description: `The audited URL answered with HTTP ${statusCode}${fetchResult.statusText ? ` ${fetchResult.statusText}` : ""}. Page content checks were skipped - they would only be grading the error page.${blocked ? " This status often means a firewall or bot protection (Cloudflare, Vercel, etc.) is refusing automated clients: check that search engine crawlers get the page, and allowlist the RankCLI user agent or audit a preview URL." : ""}`,
       affectedUrls: [url],
@@ -105728,6 +106928,22 @@ async function runFullAudit(options) {
       affectedUrls: [requestedUrl],
       details: { from: requestedUrl, to: url, hops: refreshHops }
     });
+  }
+  const contentType = (headers["content-type"] || "").toLowerCase();
+  if (contentType && !/text\/html|application\/xhtml\+xml/.test(contentType)) {
+    allIssues.push({
+      code: "NOT_HTML_PAGE",
+      severity: "notice",
+      category: "crawlability",
+      title: "URL is not an HTML page",
+      description: `${url} answered with Content-Type ${contentType.split(";")[0]}, so page checks were skipped.`,
+      impact: "None: feeds, APIs and files are not graded as pages.",
+      howToFix: "Nothing to fix. If this URL should be a page, serve it as text/html.",
+      affectedUrls: [url],
+      details: { contentType }
+    });
+    pages.push({ url, statusCode, wordCount: 0, loadTime: 0, issues: allIssues.map((i) => i.code) });
+    return createReport(url, domain, allIssues, pages);
   }
   const html = body.replace(/<\/?noscript[^>]*>/gi, "");
   console.error("\u{1F4DD} Phase 2: Running HTML checks...");
@@ -105860,6 +107076,9 @@ async function runFullAudit(options) {
   const asyncChecks = [];
   asyncChecks.push(safeAsync("Links", () => analyzeLinks(html, url, checkBrokenLinks)));
   asyncChecks.push(safeAsync("Images", () => analyzeImages2(html, url, checkBrokenLinks)));
+  asyncChecks.push(safeAsync("Social Images", () => checkSocialImages(html, url)));
+  asyncChecks.push(safeAsync("Preload Targets", () => checkPreloadTargets(html, url)));
+  asyncChecks.push(safeAsync("SearchAction Targets", () => checkSearchActionTargets(html, url)));
   asyncChecks.push(performancePromise);
   asyncChecks.push(safeAsync("Security", () => analyzeSecurity(html, url, headers)));
   if (!staticBuild) {
@@ -105894,7 +107113,7 @@ async function runFullAudit(options) {
     asyncChecks.push(safeAsync("Responsive CSS", () => analyzeResponsiveCss(html, url)));
   }
   if (runPremiumChecks) {
-    asyncChecks.push(safeAsync("AI Readiness", () => (0,chunk_ZNDXIGWA/* runAIReadinessChecks */.FM)(url, html)));
+    asyncChecks.push(safeAsync("AI Readiness", () => (0,chunk_G4AMJXBU/* runAIReadinessChecks */.FM)(url, html)));
     asyncChecks.push(safeAsync("Content Freshness", () => analyzeContentFreshness(url, html)));
     asyncChecks.push(safeAsync("Additional Checks", () => runAdditionalChecks(url, html)));
     asyncChecks.push(safeAsync("IndexNow", () => analyzeIndexNow(html, url, headers)));
@@ -105941,7 +107160,20 @@ async function runFullAudit(options) {
   for (const issues2 of asyncResults) {
     allIssues.push(...issues2);
   }
-  const issues = dedupeIssues(staticBuild ? allIssues.filter((i) => !HOST_ONLY_CODES.has(i.code)) : allIssues);
+  let pageIssues = staticBuild ? allIssues.filter((i) => !HOST_ONLY_CODES.has(i.code)) : allIssues;
+  if (!auditRoot && pageHasNoindex(html, headers)) {
+    const kept = pageIssues.filter(keptOnNoindexPage);
+    const skipped = pageIssues.length - kept.length;
+    if (skipped > 0) {
+      for (const issue of kept) {
+        if (issue.code === "NOINDEX_TAG" || issue.code === "NOINDEX_HEADER") {
+          issue.details = { ...issue.details, searchOnlyFindingsSkipped: skipped };
+        }
+      }
+    }
+    pageIssues = kept;
+  }
+  const issues = dedupeIssues(pageIssues);
   pages.push({
     url,
     statusCode,
@@ -106019,14 +107251,14 @@ function calculateHealthScore(issues) {
   const onPage = Math.max(0, 100 - (categoryDeductions["on-page"] * 3 + categoryDeductions["structured-data"]));
   const content = Math.max(0, 100 - categoryDeductions.content * 3);
   const links = Math.max(0, 100 - categoryDeductions.links * 3);
-  const performance = Math.max(0, 100 - categoryDeductions.performance * 4);
+  const performance2 = Math.max(0, 100 - categoryDeductions.performance * 4);
   const security = Math.max(0, 100 - categoryDeductions.security * 5);
   const aiReadiness = Math.max(0, 100 - categoryDeductions["ai-readiness"] * 1);
   const social = Math.max(0, 100 - categoryDeductions.social * 2);
   const localSeo = Math.max(0, 100 - categoryDeductions["local-seo"] * 2);
   const accessibility = Math.max(0, 100 - categoryDeductions.accessibility * 4);
   const overall = Math.round(
-    crawlability * 0.11 + indexability * 0.11 + onPage * 0.16 + content * 0.07 + links * 0.07 + performance * 0.11 + security * 0.11 + aiReadiness * 0.06 + social * 0.05 + localSeo * 0.05 + accessibility * 0.1
+    crawlability * 0.11 + indexability * 0.11 + onPage * 0.16 + content * 0.07 + links * 0.07 + performance2 * 0.11 + security * 0.11 + aiReadiness * 0.06 + social * 0.05 + localSeo * 0.05 + accessibility * 0.1
   );
   return {
     overall,
@@ -106035,7 +107267,7 @@ function calculateHealthScore(issues) {
     onPage,
     content,
     links,
-    performance,
+    performance: performance2,
     security,
     aiReadiness,
     social,
@@ -106244,102 +107476,6 @@ function generateDuplicateIssues(result, currentUrl) {
     }
   }
   return issues;
-}
-
-// src/audit/discovery/sitemap.ts
-var MAX_CHILD_SITEMAPS = 5;
-var MAX_SITEMAP_BYTES = 2 * 1024 * 1024;
-async function fetchText(url, timeout, maxBytes) {
-  try {
-    const response = await (0,chunk_SWTM7CDR/* httpGet */.lx)(url, { timeout, validateStatus: () => true, maxBytes });
-    if (response.status !== 200) return null;
-    const body = typeof response.data === "string" ? response.data : "";
-    if ((0,chunk_SWTM7CDR/* looksLikeHtmlFallback */.Bp)(body, response.headers["content-type"])) return null;
-    return body;
-  } catch {
-    return null;
-  }
-}
-async function sitemapsFromRobots(base, timeout) {
-  const robots = await fetchText(new URL("/robots.txt", base).href, timeout, 64 * 1024);
-  if (!robots) return [];
-  const urls = [];
-  for (const line of robots.split("\n")) {
-    const m = line.match(/^\s*sitemap:\s*(\S+)/i);
-    if (!m) continue;
-    try {
-      urls.push(new URL(m[1], base).href);
-    } catch {
-    }
-  }
-  return urls;
-}
-function childSitemaps(xml) {
-  const urls = [];
-  const re = /<loc>\s*([^<\s]+)\s*<\/loc>/gi;
-  let m;
-  while ((m = re.exec(xml)) !== null) urls.push(m[1]);
-  return urls;
-}
-var isSitemapXml = (xml) => /<urlset|<sitemapindex/i.test(xml);
-async function discoverPagesFromSitemap(baseUrl, maxPages, options = {}) {
-  const result = { pages: [], sitemapsRead: 0, urls: [], complete: false };
-  if (maxPages <= 0) return result;
-  const timeout = options.timeout ?? 1e4;
-  const base = new URL(baseUrl);
-  const candidates = [
-    ...await sitemapsFromRobots(base, timeout),
-    new URL("/sitemap.xml", base).href,
-    new URL("/sitemap_index.xml", base).href,
-    new URL("/sitemap-index.xml", base).href
-  ];
-  const seen = /* @__PURE__ */ new Set();
-  let pages = [];
-  let truncated = false;
-  for (const candidate of candidates) {
-    if (seen.has(candidate)) continue;
-    seen.add(candidate);
-    const xml = await fetchText(candidate, timeout, MAX_SITEMAP_BYTES);
-    if (!xml || !isSitemapXml(xml)) continue;
-    result.sitemapsRead++;
-    result.sitemapUrl ??= candidate;
-    if (/<sitemapindex/i.test(xml)) {
-      const children = childSitemaps(xml);
-      if (children.length > MAX_CHILD_SITEMAPS) truncated = true;
-      for (const child of children.slice(0, MAX_CHILD_SITEMAPS)) {
-        if (seen.has(child)) continue;
-        seen.add(child);
-        const childXml = await fetchText(child, timeout, MAX_SITEMAP_BYTES);
-        if (!childXml || !isSitemapXml(childXml)) continue;
-        result.sitemapsRead++;
-        pages = mergePages(pages, parseSitemap(childXml, baseUrl));
-        if (pages.length >= maxPages) {
-          truncated = true;
-          break;
-        }
-      }
-    } else {
-      pages = mergePages(pages, parseSitemap(xml, baseUrl));
-    }
-    if (pages.length >= maxPages) {
-      truncated = true;
-      break;
-    }
-  }
-  const pathOf = (url) => {
-    try {
-      const u = new URL(url);
-      return (u.pathname.replace(/\/+$/, "") || "/") + u.search;
-    } catch {
-      return url;
-    }
-  };
-  const root = pathOf(baseUrl);
-  const own = pages.filter((p) => pathOf(p.url) !== root);
-  result.pages = own.slice(0, maxPages);
-  result.urls = own.map((p) => p.url);
-  result.complete = result.sitemapsRead > 0 && !truncated;
-  return result;
 }
 
 // src/frameworks/index.ts
@@ -106587,14 +107723,15 @@ function canonicalPageUrl(raw) {
     const u = new URL(raw);
     u.hash = "";
     for (const p of ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "ref", "source"]) u.searchParams.delete(p);
-    const path3 = u.pathname.replace(/\/+$/, "") || "/";
-    return `${u.protocol}//${u.hostname.toLowerCase()}${path3}${u.search}`;
+    const path3 = u.pathname.replace(/\/index\.html?$/i, "/").replace(/\/+$/, "") || "/";
+    return `${u.protocol}//${u.host.toLowerCase()}${path3}${u.search}`;
   } catch {
     return null;
   }
 }
 function buildLinkGraph(homeUrl, audited, sitemap2) {
-  const home = canonicalPageUrl(homeUrl) ?? homeUrl;
+  const canonicalHome = canonicalPageUrl(homeUrl) ?? homeUrl;
+  const home = audited.has(canonicalHome) ? canonicalHome : [...audited.keys()][0] ?? canonicalHome;
   const depth = { [home]: 0 };
   const queue = [home];
   while (queue.length > 0) {
@@ -106609,7 +107746,7 @@ function buildLinkGraph(homeUrl, audited, sitemap2) {
   const sitemapPages = [...new Set(sitemap2.urls.map(canonicalPageUrl).filter((u) => !!u && u !== home))];
   const complete = sitemap2.complete && sitemapPages.length > 0 && sitemapPages.every((page) => audited.has(page));
   const graph = {
-    homepageLinks: (audited.get(home) ?? []).length,
+    homepageLinks: new Set((audited.get(home) ?? []).filter((link) => link !== home)).size,
     depth,
     unreachable,
     coverage: { audited: audited.size, sitemap: sitemapPages.length, complete }
@@ -106670,6 +107807,77 @@ function linkGraphIssues(homeUrl, graph) {
     }
   }
   return issues;
+}
+function duplicateMetadataIssues(pages) {
+  const issues = [];
+  const eligible = pages.filter((p) => p.statusCode === 200 && p.indexable);
+  const fields = [
+    { key: "title", def: chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.TITLE_DUPLICATE, noun: "title" },
+    { key: "description", def: chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.META_DESC_DUPLICATE, noun: "meta description" }
+  ];
+  for (const { key, def, noun } of fields) {
+    const groups = /* @__PURE__ */ new Map();
+    for (const page of eligible) {
+      const value = (page[key] || "").replace(/\s+/g, " ").trim();
+      if (!value) continue;
+      const norm2 = value.toLowerCase();
+      const group = groups.get(norm2) ?? { value, urls: [] };
+      if (!group.urls.some((u) => samePage(u, page.url))) group.urls.push(page.url);
+      groups.set(norm2, group);
+    }
+    const duplicates = [...groups.values()].filter((g) => g.urls.length > 1);
+    if (duplicates.length === 0) continue;
+    const affected = [...new Set(duplicates.flatMap((g) => g.urls))];
+    const listed = duplicates.slice(0, 5).map((g) => `"${g.value.length > 80 ? `${g.value.slice(0, 77)}...` : g.value}" on ${g.urls.join(", ")}`).join("; ");
+    issues.push({
+      ...def,
+      description: `${affected.length} audited pages share a ${noun}: ${listed}${duplicates.length > 5 ? ` and ${duplicates.length - 5} more` : ""}.`,
+      affectedUrls: affected,
+      details: { duplicates: duplicates.map((g) => ({ [key]: g.value, urls: g.urls })) }
+    });
+  }
+  return issues;
+}
+async function catchAllSoft404(url, timeout = 1e4) {
+  let probe2;
+  try {
+    probe2 = new URL(`/__rankcli_soft404_${Math.random().toString(36).slice(2, 10)}`, url).href;
+  } catch {
+    return null;
+  }
+  try {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeout);
+    const response = await fetch(probe2, {
+      signal: controller.signal,
+      redirect: "follow",
+      headers: {
+        "User-Agent": "RankCLI-Bot/1.0 (+https://rankcli.dev/bot)",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+      }
+    });
+    const body = response.ok ? await response.text() : "";
+    clearTimeout(timeoutId);
+    if (!response.ok) return null;
+    if (!(0,chunk_SWTM7CDR/* looksLikeHtmlFallback */.Bp)(body, response.headers.get("content-type"))) return null;
+    if (/<meta[^>]+name=["']?robots["']?[^>]*content=["'][^"']*noindex/i.test(body)) return null;
+    return {
+      ...chunk_G4AMJXBU/* ISSUE_DEFINITIONS */.rB.SOFT_404_CATCH_ALL,
+      affectedUrls: [url],
+      details: { probeUrl: probe2, status: response.status, finalUrl: response.url }
+    };
+  } catch {
+    return null;
+  }
+}
+function dropLinkedOrphanRisk(issues, homeUrl, audited) {
+  const linked = /* @__PURE__ */ new Set([canonicalPageUrl(homeUrl) ?? homeUrl]);
+  for (const [page, links] of audited) for (const link of links) if (link !== page) linked.add(link);
+  const i = issues.findIndex((x) => x.code === "HIGH_ORPHAN_RISK");
+  if (i < 0) return;
+  const kept = (issues[i].affectedUrls ?? []).filter((u) => !linked.has(canonicalPageUrl(u) ?? u));
+  if (kept.length === 0) issues.splice(i, 1);
+  else issues[i] = { ...issues[i], affectedUrls: kept };
 }
 async function auditSite(options) {
   const { url } = options;
@@ -106767,17 +107975,29 @@ async function auditPages(options) {
   let pagesAudited = 0;
   const audited = /* @__PURE__ */ new Map();
   let linksReported = true;
+  const metadata = [];
   results.forEach((result, i) => {
     if (result.status === "fulfilled" && result.value) {
       const report = result.value;
+      if (i > 0 && report.issues.some((x) => x.code === "NOT_HTML_PAGE")) return;
       allIssues.push(report.issues);
+      const page0 = report.pages[0];
+      if (page0) {
+        metadata.push({
+          url: pagesToAudit[i],
+          statusCode: page0.statusCode,
+          title: page0.title,
+          description: page0.description,
+          indexable: !report.issues.some((x) => x.code === "NOINDEX_TAG" || x.code === "NOINDEX_HEADER")
+        });
+      }
       if (i === 0) primaryReport = report;
       pagesAudited++;
       const links = report.pages[0]?.internalLinks;
       if (links) {
         const page = canonicalPageUrl(pagesToAudit[i]);
         if (page) audited.set(page, links.map(canonicalPageUrl).filter((u) => !!u));
-      } else {
+      } else if (!report.issues.some((x) => x.code === "FETCH_ERROR" || x.code === "HTTP_ERROR_STATUS")) {
         linksReported = false;
       }
       const count = (...severities) => report.issues.filter((x) => severities.includes(x.severity)).length;
@@ -106807,9 +108027,16 @@ async function auditPages(options) {
       if (key && key in linkGraph.depth) page.depth = linkGraph.depth[key];
     }
   }
+  if (!pageFailure) allIssues.push(duplicateMetadataIssues(metadata));
+  if (!pageFailure && !options.staticBuild) {
+    const soft404 = await catchAllSoft404(url);
+    if (soft404) allIssues.push([soft404]);
+  }
+  const issues = mergeIssues(allIssues);
+  if (linkGraph) dropLinkedOrphanRisk(issues, url, audited);
   return {
     primaryReport: primary,
-    issues: mergeIssues(allIssues),
+    issues,
     pages,
     linkGraph,
     score: primary.healthScore?.overall || 0,
@@ -108563,7 +109790,7 @@ async function getExpandedSuggestions(seedKeyword, options = {}) {
         }
       }
     }
-    await new Promise((resolve2) => setTimeout(resolve2, 100));
+    await new Promise((resolve3) => setTimeout(resolve3, 100));
   }
   const questionPrefixes = ["how to", "what is", "why", "when", "where", "best"];
   for (const prefix of questionPrefixes) {
@@ -110469,7 +111696,7 @@ async function searchFormatConverters(targetFormat, options = {}) {
       }
     } catch {
     }
-    await new Promise((resolve2) => setTimeout(resolve2, 100));
+    await new Promise((resolve3) => setTimeout(resolve3, 100));
   }
   return {
     sourceFormats: commonFormats,
@@ -110686,7 +111913,7 @@ async function evaluateAndEnhanceToolIdeas(toolIdeas, siteSummary, getCompetitiv
         enhancedIdeas.push(enhanced);
         console.log(`\u2705 "${enhanced.toolName}" passed (score: ${enhanced.feasibilityScore.overallScore})`);
       }
-      await new Promise((resolve2) => setTimeout(resolve2, 500));
+      await new Promise((resolve3) => setTimeout(resolve3, 500));
     } catch (error) {
       console.warn(`\u26A0\uFE0F Error evaluating "${idea.toolName}":`, error);
     }
@@ -112049,7 +113276,7 @@ async function discoverCompetitorKeywords(yourDomain, seedKeywords, competitors)
           });
         }
       }
-      await dist_sleep(500);
+      await sleep2(500);
     } catch (error) {
     }
   }
@@ -112171,8 +113398,8 @@ function countCompetitorsWithKeyword(keyword, competitorKeywordsMap) {
   }
   return count;
 }
-function dist_sleep(ms) {
-  return new Promise((resolve2) => setTimeout(resolve2, ms));
+function sleep2(ms) {
+  return new Promise((resolve3) => setTimeout(resolve3, ms));
 }
 function formatCompetitorReport(result) {
   const lines = [];
@@ -115424,14 +116651,14 @@ async function generateH1Fix(params) {
 // src/tools/index.ts
 var tools = {
   // Crawling tools
-  crawl_url: (params) => (0,chunk_MYAJGWIH/* crawlUrl */.L1)(params),
-  extract_meta: (params) => (0,chunk_MYAJGWIH/* extractMeta */.lD)(params),
-  analyze_headings: (params) => (0,chunk_MYAJGWIH/* analyzeHeadings */.w9)(params),
-  extract_images: (params) => (0,chunk_MYAJGWIH/* extractImages */.qq)(params),
-  extract_links: (params) => (0,chunk_MYAJGWIH/* extractLinks */.rc)(params),
-  extract_schema: (params) => (0,chunk_MYAJGWIH/* extractSchema */.TT)(params),
-  check_robots: (params) => (0,chunk_MYAJGWIH/* checkRobots */.W1)(params),
-  check_sitemap: (params) => (0,chunk_MYAJGWIH/* checkSitemap */.u7)(params),
+  crawl_url: (params) => (0,chunk_WNCBNHT2/* crawlUrl */.L1)(params),
+  extract_meta: (params) => (0,chunk_WNCBNHT2/* extractMeta */.lD)(params),
+  analyze_headings: (params) => (0,chunk_WNCBNHT2/* analyzeHeadings */.w9)(params),
+  extract_images: (params) => (0,chunk_WNCBNHT2/* extractImages */.qq)(params),
+  extract_links: (params) => (0,chunk_WNCBNHT2/* extractLinks */.rc)(params),
+  extract_schema: (params) => (0,chunk_WNCBNHT2/* extractSchema */.TT)(params),
+  check_robots: (params) => (0,chunk_WNCBNHT2/* checkRobots */.W1)(params),
+  check_sitemap: (params) => (0,chunk_WNCBNHT2/* checkSitemap */.u7)(params),
   // File tools
   read_file: (params) => readFile2(params),
   write_file: (params) => dist_writeFile(params),
@@ -115440,7 +116667,7 @@ var tools = {
   find_html_entry: (params) => findHtmlEntry(params),
   find_page_files: (params) => findPageFiles(params),
   // High-level analysis
-  analyze_url: (params) => (0,chunk_MYAJGWIH/* analyzeUrl */.OU)(params)
+  analyze_url: (params) => (0,chunk_WNCBNHT2/* analyzeUrl */.OU)(params)
 };
 
 // src/executor.ts
@@ -115711,7 +116938,7 @@ async function executeAgent(agent, options = {}) {
   }
 }
 async function runDirectAnalysis(url) {
-  const { analyzeUrl: analyzeUrl2 } = await __nccwpck_require__.e(/* import() */ 433).then(__nccwpck_require__.bind(__nccwpck_require__, 433));
+  const { analyzeUrl: analyzeUrl2 } = await __nccwpck_require__.e(/* import() */ 713).then(__nccwpck_require__.bind(__nccwpck_require__, 7713));
   const result = await analyzeUrl2({ url });
   if (!result.success || !result.data) {
     throw new Error(result.error || "Analysis failed");
@@ -115720,6 +116947,7 @@ async function runDirectAnalysis(url) {
 }
 
 // src/fixer.ts
+
 
 
 
@@ -120824,543 +122052,6 @@ function getFrameworkSpecificFixExtended(framework, options) {
   return generateReactSEOHead(options);
 }
 
-// src/fixer.ts
-async function generateFixes(issues, options) {
-  const { cwd, url } = options;
-  let framework = options.framework;
-  if (!framework) {
-    const result = await detectFramework4({ cwd });
-    framework = result.success ? result.data : { name: "Unknown", metaPattern: "html-head" };
-  }
-  const fixes = [];
-  const seenFixCodes = /* @__PURE__ */ new Set();
-  const htmlEntry = await findHtmlEntry({ cwd });
-  const htmlPath = htmlEntry.success ? htmlEntry.data.path : "index.html";
-  const htmlContent = htmlEntry.success ? htmlEntry.data.content : "";
-  for (const issue of issues) {
-    const fix = await generateFixForIssue(issue, {
-      cwd,
-      url,
-      framework,
-      htmlPath,
-      htmlContent
-    });
-    if (fix && !seenFixCodes.has(fix.issue.code)) {
-      seenFixCodes.add(fix.issue.code);
-      fixes.push(fix);
-    }
-  }
-  return fixes;
-}
-async function generateFixForIssue(issue, context) {
-  const { cwd, url, framework, htmlPath, htmlContent } = context;
-  const fullUrl = url || "https://example.com";
-  const siteName = new URL(fullUrl).hostname.replace("www.", "");
-  switch (issue.code) {
-    // Title issues
-    case "MISSING_TITLE":
-    case "TITLE_MISSING":
-    // Full audit code
-    case "TITLE_KEYWORD_MISMATCH":
-    case "TITLE_H1_KEYWORD_MISMATCH":
-    case "OUTDATED_YEAR_IN_TITLE":
-      return generateTitleFix(context, siteName);
-    // Meta description issues
-    case "MISSING_META_DESC":
-    case "META_DESC_MISSING":
-      return generateMetaDescFix(context, siteName);
-    // Canonical issues
-    case "MISSING_CANONICAL":
-    case "CANONICAL_MISSING":
-    // Full audit code
-    case "CANONICAL_NO_HTTPS_REDIRECT":
-      return generateCanonicalFix(context, fullUrl);
-    // Viewport issues
-    case "MISSING_VIEWPORT":
-    case "HTML_NO_VIEWPORT":
-    case "RESPONSIVE_NO_VIEWPORT":
-    case "VIEWPORT_MISSING":
-      return generateViewportFix(context);
-    // Open Graph issues
-    case "MISSING_OG_TAGS":
-    case "OG_TITLE_MISSING":
-    case "OG_DESC_MISSING":
-    case "OG_DESCRIPTION_MISSING":
-    // Full audit code
-    case "OG_IMAGE_MISSING":
-    case "OG_URL_MISSING":
-    case "OG_TYPE_MISSING":
-      return generateOGFix(context, siteName, fullUrl);
-    // Twitter Card issues
-    case "MISSING_TWITTER_CARD":
-    case "TWITTER_CARD_MISSING":
-    case "TWITTER_TITLE_MISSING":
-    case "TWITTER_DESC_MISSING":
-    case "TWITTER_DESCRIPTION_MISSING":
-    // Full audit code
-    case "TWITTER_IMAGE_MISSING":
-      return generateTwitterFix(context, siteName);
-    // Schema/structured data issues
-    case "MISSING_SCHEMA":
-    case "SCHEMA_MISSING":
-    // Full audit code
-    case "SCHEMA_ORG_MISSING":
-    case "NO_ORGANIZATION_SCHEMA":
-    case "NO_ENTITY_SCHEMA":
-    case "FAQ_SCHEMA_MISSING":
-      return generateSchemaFix(context, siteName, fullUrl);
-    // Robots.txt issues
-    case "MISSING_ROBOTS":
-    case "ROBOTS_TXT_MISSING":
-    // Full audit code
-    case "ROBOTS_TXT_WARNINGS":
-    case "ROBOTS_TXT_INVALID_SYNTAX":
-      return generateRobotsFix(context, fullUrl);
-    // Sitemap issues
-    case "MISSING_SITEMAP":
-    case "SITEMAP_MISSING":
-    // Full audit code
-    case "BING_SITEMAP_MISSING":
-      return generateSitemapFix(context, fullUrl);
-    // H1 issues
-    case "MISSING_H1":
-    case "H1_MISSING":
-    // Full audit code
-    case "NO_VISIBLE_HEADLINE":
-    case "H1_MISSING_KEYWORD":
-      return await generateH1Fix({ cwd });
-    // SPA-specific: add meta management library recommendation
-    case "SPA_NO_META_MANAGEMENT":
-    case "SPA_WITHOUT_SSR":
-    case "CLIENT_SIDE_RENDERING":
-      return generateSPAMetaFix(context, framework);
-    // Internal links - suggest adding links
-    case "NO_INTERNAL_LINKS":
-    case "LINKS_NO_INTERNAL":
-    case "NO_CONTENT_INTERNAL_LINKS":
-      return {
-        issue: { code: issue.code, message: "No internal links found", severity: "warning" },
-        file: "src/components/Footer.tsx",
-        before: null,
-        after: `// Add internal navigation links to your footer or content
-// Example: <Link to="/about">About</Link>`,
-        explanation: "Add internal links to help search engines discover your content",
-        skipped: true,
-        skipReason: "Requires manual content updates - add links to your navigation and content"
-      };
-    // Preconnect issues
-    case "GOOGLE_FONTS_NO_PRECONNECT":
-    case "MISSING_PRECONNECT":
-      return generatePreconnectFix(context);
-    // Favicon/icons
-    case "HTML_NO_FAVICON":
-    case "HTML_NO_APPLE_TOUCH_ICON":
-    case "FAVICON_MISSING":
-      return generateFaviconFix(context);
-    // Charset/lang
-    case "HTML_NO_CHARSET":
-    case "HTML_NOT_UTF8":
-      return generateCharsetFix(context);
-    case "HTML_NO_LANG":
-    case "LANG_ATTR_MISSING":
-      return generateLangFix(context);
-    // AI/LLMs.txt
-    case "AI_NO_LLMS_TXT":
-      return generateLlmsTxtFix(context, siteName, fullUrl);
-    default:
-      return null;
-  }
-}
-function generateTitleFix(context, siteName) {
-  const { htmlPath, htmlContent, framework } = context;
-  if (framework.metaPattern === "html-head") {
-    const titleTag = `<title>${siteName} - Your Product Tagline</title>`;
-    if (htmlContent.includes("<title>")) {
-      const before = htmlContent.match(/<title>.*?<\/title>/)?.[0] || "";
-      return {
-        issue: { code: "MISSING_TITLE", message: "Missing or empty title tag", severity: "critical" },
-        file: htmlPath,
-        before,
-        after: titleTag,
-        explanation: "Updated the title tag with a descriptive title"
-      };
-    } else {
-      return {
-        issue: { code: "MISSING_TITLE", message: "Missing title tag", severity: "critical" },
-        file: htmlPath,
-        before: "<head>",
-        after: `<head>
-    ${titleTag}`,
-        explanation: "Added a title tag to the document head"
-      };
-    }
-  }
-  return {
-    issue: { code: "MISSING_TITLE", message: "Missing title tag", severity: "critical" },
-    file: htmlPath,
-    before: null,
-    after: `<title>${siteName} - Your Product Tagline</title>`,
-    explanation: `Add title using ${framework.name} patterns`
-  };
-}
-function generateMetaDescFix(context, siteName) {
-  const { htmlPath, htmlContent, framework } = context;
-  const description = `${siteName} - A brief, compelling description of your product or service. Include key features and benefits.`;
-  if (framework.metaPattern === "html-head") {
-    const metaTag = `<meta name="description" content="${description}" />`;
-    if (htmlContent.includes("<title>")) {
-      return {
-        issue: { code: "MISSING_META_DESC", message: "Missing meta description", severity: "critical" },
-        file: htmlPath,
-        before: "</title>",
-        after: `</title>
-    ${metaTag}`,
-        explanation: "Added meta description after the title tag"
-      };
-    } else {
-      return {
-        issue: { code: "MISSING_META_DESC", message: "Missing meta description", severity: "critical" },
-        file: htmlPath,
-        before: "<head>",
-        after: `<head>
-    ${metaTag}`,
-        explanation: "Added meta description to the document head"
-      };
-    }
-  }
-  return {
-    issue: { code: "MISSING_META_DESC", message: "Missing meta description", severity: "critical" },
-    file: htmlPath,
-    before: null,
-    after: `<meta name="description" content="${description}" />`,
-    explanation: `Add meta description using ${framework.name} patterns`
-  };
-}
-function generateCanonicalFix(context, url) {
-  const { htmlPath, htmlContent, framework } = context;
-  const canonicalTag = `<link rel="canonical" href="${url}" />`;
-  if (htmlContent.includes('rel="canonical"') || htmlContent.includes("rel='canonical'")) {
-    return {
-      issue: { code: "MISSING_CANONICAL", message: "No canonical URL specified", severity: "warning" },
-      file: htmlPath,
-      before: null,
-      after: canonicalTag,
-      explanation: "Canonical URL already exists",
-      skipped: true,
-      skipReason: "Canonical tag already present"
-    };
-  }
-  if (framework.metaPattern === "html-head") {
-    return {
-      issue: { code: "MISSING_CANONICAL", message: "No canonical URL specified", severity: "warning" },
-      file: htmlPath,
-      before: "</head>",
-      after: `    ${canonicalTag}
-  </head>`,
-      explanation: "Added canonical URL to prevent duplicate content issues"
-    };
-  }
-  return {
-    issue: { code: "MISSING_CANONICAL", message: "No canonical URL specified", severity: "warning" },
-    file: htmlPath,
-    before: null,
-    after: canonicalTag,
-    explanation: `Add canonical URL using ${framework.name} patterns`
-  };
-}
-function generateViewportFix(context) {
-  const { htmlPath, htmlContent, framework } = context;
-  const viewportTag = '<meta name="viewport" content="width=device-width, initial-scale=1.0" />';
-  if (framework.metaPattern === "html-head" && !htmlContent.includes("viewport")) {
-    return {
-      issue: { code: "MISSING_VIEWPORT", message: "Missing viewport meta tag", severity: "critical" },
-      file: htmlPath,
-      before: "<head>",
-      after: `<head>
-    ${viewportTag}`,
-      explanation: "Added viewport meta tag for mobile responsiveness"
-    };
-  }
-  return {
-    issue: { code: "MISSING_VIEWPORT", message: "Missing viewport meta tag", severity: "critical" },
-    file: htmlPath,
-    before: null,
-    after: viewportTag,
-    explanation: "Add viewport meta tag for mobile-first indexing"
-  };
-}
-function generateOGFix(context, siteName, url) {
-  const { htmlPath, htmlContent } = context;
-  const missingTags = [];
-  if (!htmlContent.includes("og:image")) {
-    missingTags.push(`<meta property="og:image" content="${url}/og-image.png" />`);
-  }
-  if (!htmlContent.includes("og:url")) {
-    missingTags.push(`<meta property="og:url" content="${url}" />`);
-  }
-  if (missingTags.length === 0) {
-    return {
-      issue: { code: "MISSING_OG_TAGS", message: "Missing Open Graph tags", severity: "warning" },
-      file: htmlPath,
-      before: null,
-      after: "",
-      explanation: "All essential OG tags are present",
-      skipped: true,
-      skipReason: "OG tags already exist"
-    };
-  }
-  const ogTags = `<!-- RankCLI: Missing OG tags -->
-    ${missingTags.join("\n    ")}`;
-  return {
-    issue: { code: "MISSING_OG_TAGS", message: "Missing Open Graph tags", severity: "warning" },
-    file: htmlPath,
-    before: "</head>",
-    after: `    ${ogTags}
-  </head>`,
-    explanation: `Added missing Open Graph meta tags: ${missingTags.length} tag(s)`
-  };
-}
-function generateTwitterFix(context, siteName) {
-  const { htmlPath } = context;
-  const twitterTags = `<!-- Twitter -->
-    <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="${siteName} - Your Product Tagline" />
-    <meta name="twitter:description" content="A compelling description for Twitter sharing." />
-    <meta name="twitter:image" content="/og-image.png" />`;
-  return {
-    issue: { code: "MISSING_TWITTER_CARD", message: "Missing Twitter Card meta tags", severity: "info" },
-    file: htmlPath,
-    before: "</head>",
-    after: `    ${twitterTags}
-  </head>`,
-    explanation: "Added Twitter Card meta tags for better X/Twitter sharing"
-  };
-}
-function generateSchemaFix(context, siteName, url) {
-  const { htmlPath, framework } = context;
-  const schema = {
-    "@context": "https://schema.org",
-    "@type": "SoftwareApplication",
-    "name": siteName,
-    "url": url,
-    "applicationCategory": "WebApplication",
-    "operatingSystem": "Web Browser",
-    "offers": {
-      "@type": "Offer",
-      "price": "0",
-      "priceCurrency": "USD"
-    }
-  };
-  const schemaScript = `<script type="application/ld+json">
-${JSON.stringify(schema, null, 2)}
-    </script>`;
-  return {
-    issue: { code: "MISSING_SCHEMA", message: "No JSON-LD structured data found", severity: "warning" },
-    file: htmlPath,
-    before: "</head>",
-    after: `    ${schemaScript}
-  </head>`,
-    explanation: "Added JSON-LD structured data for rich search results"
-  };
-}
-function generateRobotsFix(context, url) {
-  const robotsTxt = `# robots.txt for ${new URL(url).hostname}
-User-agent: *
-Allow: /
-
-# Sitemap
-Sitemap: ${url}/sitemap.xml`;
-  return {
-    issue: { code: "MISSING_ROBOTS", message: "No robots.txt file found", severity: "warning" },
-    file: "public/robots.txt",
-    before: null,
-    after: robotsTxt,
-    explanation: "Created robots.txt to provide crawling instructions to search engines"
-  };
-}
-function generateSitemapFix(context, url) {
-  const sitemap2 = `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url>
-    <loc>${url}</loc>
-    <lastmod>${(/* @__PURE__ */ new Date()).toISOString().split("T")[0]}</lastmod>
-    <priority>1.0</priority>
-  </url>
-</urlset>`;
-  return {
-    issue: { code: "MISSING_SITEMAP", message: "No sitemap.xml found", severity: "warning" },
-    file: "public/sitemap.xml",
-    before: null,
-    after: sitemap2,
-    explanation: "Created sitemap.xml to help search engines discover all pages"
-  };
-}
-function generateSPAMetaFix(context, framework) {
-  const { url } = context;
-  const fullUrl = url || "https://example.com";
-  const siteName = new URL(fullUrl).hostname.replace("www.", "").split(".")[0];
-  const capitalizedName = siteName.charAt(0).toUpperCase() + siteName.slice(1);
-  const generatedCode = getFrameworkSpecificFix(framework, {
-    siteName: capitalizedName,
-    siteUrl: fullUrl,
-    title: `${capitalizedName} - Your tagline here`,
-    description: `${capitalizedName} - A compelling description of your product or service.`,
-    image: `${fullUrl}/og-image.png`
-  });
-  const installInstructions = generatedCode.installCommands ? `
-
-Install: ${generatedCode.installCommands.join(" && ")}` : "";
-  return {
-    issue: { code: "SPA_NO_META_MANAGEMENT", message: "SPA without dynamic meta tag management", severity: "warning" },
-    file: generatedCode.file,
-    before: null,
-    after: generatedCode.code,
-    explanation: generatedCode.explanation + installInstructions
-  };
-}
-function generatePreconnectFix(context) {
-  const { htmlPath, htmlContent } = context;
-  const preconnects = `<!-- Preconnect to external origins -->
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />`;
-  return {
-    issue: { code: "MISSING_PRECONNECT", message: "Missing preconnect hints", severity: "info" },
-    file: htmlPath,
-    before: "<head>",
-    after: `<head>
-    ${preconnects}`,
-    explanation: "Added preconnect hints to speed up loading of external resources"
-  };
-}
-function generateFaviconFix(context) {
-  const { htmlPath } = context;
-  const faviconTags = `<!-- Favicons -->
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />`;
-  return {
-    issue: { code: "HTML_NO_FAVICON", message: "Missing favicon", severity: "info" },
-    file: htmlPath,
-    before: "<head>",
-    after: `<head>
-    ${faviconTags}`,
-    explanation: "Added favicon links. Create favicon files in public/ directory."
-  };
-}
-function generateCharsetFix(context) {
-  const { htmlPath, htmlContent } = context;
-  if (htmlContent.includes("charset")) {
-    return {
-      issue: { code: "HTML_NO_CHARSET", message: "Missing charset", severity: "warning" },
-      file: htmlPath,
-      before: null,
-      after: '<meta charset="UTF-8" />',
-      skipped: true,
-      skipReason: "Charset already defined",
-      explanation: "Charset is already present"
-    };
-  }
-  return {
-    issue: { code: "HTML_NO_CHARSET", message: "Missing charset declaration", severity: "warning" },
-    file: htmlPath,
-    before: "<head>",
-    after: '<head>\n    <meta charset="UTF-8" />',
-    explanation: "Added UTF-8 charset declaration as first element in head"
-  };
-}
-function generateLangFix(context) {
-  const { htmlPath, htmlContent } = context;
-  if (htmlContent.includes("<html") && !htmlContent.includes("lang=")) {
-    return {
-      issue: { code: "HTML_NO_LANG", message: "Missing lang attribute", severity: "warning" },
-      file: htmlPath,
-      before: "<html>",
-      after: '<html lang="en">',
-      explanation: "Added lang attribute for accessibility and SEO"
-    };
-  }
-  return {
-    issue: { code: "HTML_NO_LANG", message: "Missing lang attribute", severity: "warning" },
-    file: htmlPath,
-    before: "<html",
-    after: '<html lang="en"',
-    explanation: "Added lang attribute for accessibility and SEO"
-  };
-}
-function generateLlmsTxtFix(context, siteName, url) {
-  const llmsTxt2 = `# ${siteName}
-> ${siteName} - A brief description of your product/service
-
-## About
-${siteName} is... [Add your description here]
-
-## Features
-- Feature 1
-- Feature 2
-- Feature 3
-
-## Links
-- Homepage: ${url}
-- Documentation: ${url}/docs
-- API: ${url}/api
-
-## Contact
-- Email: hello@${new URL(url).hostname}
-`;
-  return {
-    issue: { code: "AI_NO_LLMS_TXT", message: "No llms.txt file for AI crawlers", severity: "info" },
-    file: "public/llms.txt",
-    before: null,
-    after: llmsTxt2,
-    explanation: "Created llms.txt to help AI systems understand your site. Customize the content."
-  };
-}
-async function applyFixes(fixes, options) {
-  const { cwd, dryRun = false } = options;
-  const applied = [];
-  const skipped = [];
-  for (const fix of fixes) {
-    if (fix.skipped) {
-      skipped.push(fix);
-      continue;
-    }
-    try {
-      const filePath = join8(cwd, fix.file);
-      if (dryRun) {
-        applied.push({ ...fix, applied: false });
-        continue;
-      }
-      if (fix.before === null) {
-        const dir = join8(cwd, fix.file.split("/").slice(0, -1).join("/"));
-        if (dir !== cwd && !existsSync7(dir)) {
-          const { mkdirSync: mkdirSync3 } = await Promise.resolve(/* import() */).then(__nccwpck_require__.t.bind(__nccwpck_require__, 9896, 19));
-          mkdirSync3(dir, { recursive: true });
-        }
-        writeFileSync4(filePath, fix.after, "utf-8");
-        applied.push({ ...fix, applied: true });
-      } else if (existsSync7(filePath)) {
-        let content = readFileSync7(filePath, "utf-8");
-        if (content.includes(fix.before)) {
-          content = content.replace(fix.before, fix.after);
-          writeFileSync4(filePath, content, "utf-8");
-          applied.push({ ...fix, applied: true });
-        } else {
-          skipped.push({ ...fix, skipped: true, skipReason: "Pattern not found in file" });
-        }
-      } else {
-        skipped.push({ ...fix, skipped: true, skipReason: "File not found" });
-      }
-    } catch (error) {
-      skipped.push({
-        ...fix,
-        skipped: true,
-        skipReason: error instanceof Error ? error.message : "Unknown error"
-      });
-    }
-  }
-  return { applied, skipped };
-}
-
 // src/fixer/schemas.ts
 function generateOrganizationSchema(data) {
   return {
@@ -121942,6 +122633,709 @@ var Schemas = {
   speakable: generateSpeakableSchema,
   sitelinksSearchbox: generateSitelinksSearchboxSchema
 };
+function pageSchemaGraph(input) {
+  const base = input.siteUrl.replace(/\/$/, "");
+  const pageUrl = input.pageUrl ?? base;
+  let isRoot = true;
+  try {
+    const u = new URL(pageUrl);
+    isRoot = u.pathname === "/" || u.pathname === "";
+  } catch {
+  }
+  const name = (input.pageTitle || "").trim() || input.siteName;
+  const description = (input.description || "").trim();
+  const primary = isRoot ? { "@context": "https://schema.org", "@type": "WebSite", name, url: base } : {
+    "@context": "https://schema.org",
+    "@type": "WebPage",
+    name,
+    url: pageUrl,
+    isPartOf: { "@type": "WebSite", name: input.siteName, url: base }
+  };
+  if (description) primary.description = description;
+  const organization = {
+    "@context": "https://schema.org",
+    "@type": "Organization",
+    name: input.siteName,
+    url: base
+  };
+  if (description && isRoot) organization.description = description;
+  return [primary, organization];
+}
+function pageSchemaBlock(input) {
+  const json = JSON.stringify(pageSchemaGraph(input), null, 2).split("\n").map((line) => `    ${line}`).join("\n");
+  return `    <script type="application/ld+json">
+${json}
+    </script>
+`;
+}
+
+// src/fixer.ts
+var PER_PAGE_HEAD_PACKAGES = (/* unused pure expression or super */ null && ([
+  "react-helmet-async",
+  "react-helmet",
+  "@unhead/react",
+  "@unhead/vue",
+  "@unhead/solid-js",
+  "@unhead/svelte",
+  "@vueuse/head",
+  "vue-meta",
+  "next",
+  "nuxt",
+  "astro",
+  "@sveltejs/kit",
+  "@remix-run/react",
+  "@tanstack/react-start",
+  "gatsby",
+  "solid-meta",
+  "@solidjs/meta"
+]));
+function detectPerPageHeadManager(cwd, framework, htmlContent = "") {
+  if (framework.metaPattern !== "html-head") {
+    return {
+      managed: true,
+      manager: framework.name,
+      reason: `${framework.name} manages per-page metadata via ${framework.metaPattern}; do not splice static per-page tags into index.html`
+    };
+  }
+  try {
+    const pkgPath = join8(cwd, "package.json");
+    if (existsSync7(pkgPath)) {
+      const pkg = JSON.parse(readFileSync7(pkgPath, "utf-8"));
+      const allDeps = { ...pkg.dependencies, ...pkg.devDependencies };
+      for (const dep of PER_PAGE_HEAD_PACKAGES) {
+        if (dep in allDeps) {
+          return {
+            managed: true,
+            manager: dep,
+            reason: `Project uses ${dep} for per-page <head> management; splicing static tags into index.html would duplicate tags on every route`
+          };
+        }
+      }
+    }
+  } catch {
+  }
+  if (/data-rh=["']true["']|data-react-helmet|data-head-ssr/i.test(htmlContent)) {
+    return {
+      managed: true,
+      manager: "runtime-head-manager",
+      reason: "HTML already contains runtime head-manager markers (data-rh / data-react-helmet); update the per-page head component instead of index.html"
+    };
+  }
+  return { managed: false };
+}
+async function generateFixes(issues, options) {
+  const { cwd, url } = options;
+  let framework = options.framework;
+  if (!framework) {
+    const result = await detectFramework4({ cwd });
+    framework = result.success ? result.data : { name: "Unknown", metaPattern: "html-head" };
+  }
+  const fixes = [];
+  const seenFixCodes = /* @__PURE__ */ new Set();
+  const htmlEntry = await findHtmlEntry({ cwd });
+  const htmlPath = htmlEntry.success ? htmlEntry.data.path : "index.html";
+  const htmlContent = htmlEntry.success ? htmlEntry.data.content : "";
+  const headManager = detectPerPageHeadManager(cwd, framework, htmlContent);
+  for (const issue of issues) {
+    const fix = await generateFixForIssue(issue, {
+      cwd,
+      url,
+      framework,
+      htmlPath,
+      htmlContent,
+      headManager
+    });
+    if (fix && !seenFixCodes.has(fix.issue.code)) {
+      seenFixCodes.add(fix.issue.code);
+      fixes.push(fix);
+    }
+  }
+  return fixes;
+}
+async function generateFixForIssue(issue, context) {
+  const { cwd, url, framework, htmlPath, htmlContent } = context;
+  const fullUrl = url || "https://example.com";
+  const siteName = new URL(fullUrl).hostname.replace("www.", "");
+  switch (issue.code) {
+    // Title issues
+    case "MISSING_TITLE":
+    case "TITLE_MISSING":
+    // Full audit code
+    case "TITLE_KEYWORD_MISMATCH":
+    case "TITLE_H1_KEYWORD_MISMATCH":
+    case "OUTDATED_YEAR_IN_TITLE":
+      return generateTitleFix(context, siteName);
+    // Meta description issues
+    case "MISSING_META_DESC":
+    case "META_DESC_MISSING":
+      return generateMetaDescFix(context, siteName);
+    // Canonical issues
+    case "MISSING_CANONICAL":
+    case "CANONICAL_MISSING":
+    // Full audit code
+    case "CANONICAL_NO_HTTPS_REDIRECT":
+      return generateCanonicalFix(context, fullUrl);
+    // Viewport issues
+    case "MISSING_VIEWPORT":
+    case "HTML_NO_VIEWPORT":
+    case "RESPONSIVE_NO_VIEWPORT":
+    case "VIEWPORT_MISSING":
+      return generateViewportFix(context);
+    // Open Graph issues
+    case "MISSING_OG_TAGS":
+    case "OG_TITLE_MISSING":
+    case "OG_DESC_MISSING":
+    case "OG_DESCRIPTION_MISSING":
+    // Full audit code
+    case "OG_IMAGE_MISSING":
+    case "OG_URL_MISSING":
+    case "OG_TYPE_MISSING":
+      return generateOGFix(context, siteName, fullUrl);
+    // Twitter Card issues
+    case "MISSING_TWITTER_CARD":
+    case "TWITTER_CARD_MISSING":
+    case "TWITTER_TITLE_MISSING":
+    case "TWITTER_DESC_MISSING":
+    case "TWITTER_DESCRIPTION_MISSING":
+    // Full audit code
+    case "TWITTER_IMAGE_MISSING":
+      return generateTwitterFix(context, siteName);
+    // Schema/structured data issues
+    case "MISSING_SCHEMA":
+    case "SCHEMA_MISSING":
+    // Full audit code
+    case "SCHEMA_ORG_MISSING":
+    case "NO_ORGANIZATION_SCHEMA":
+    case "NO_ENTITY_SCHEMA":
+      return generateSchemaFix(context, siteName, fullUrl);
+    // Robots.txt issues
+    case "MISSING_ROBOTS":
+    case "ROBOTS_TXT_MISSING":
+    // Full audit code
+    case "ROBOTS_TXT_WARNINGS":
+    case "ROBOTS_TXT_INVALID_SYNTAX":
+      return generateRobotsFix(context, fullUrl);
+    // Sitemap issues
+    case "MISSING_SITEMAP":
+    case "SITEMAP_MISSING":
+    // Full audit code
+    case "BING_SITEMAP_MISSING":
+      return generateSitemapFix(context, fullUrl);
+    // H1 issues
+    case "MISSING_H1":
+    case "H1_MISSING":
+    // Full audit code
+    case "NO_VISIBLE_HEADLINE":
+    case "H1_MISSING_KEYWORD":
+      return await generateH1Fix({ cwd });
+    // SPA-specific: add meta management library recommendation
+    case "SPA_NO_META_MANAGEMENT":
+    case "SPA_WITHOUT_SSR":
+    case "CLIENT_SIDE_RENDERING":
+      return generateSPAMetaFix(context, framework);
+    // Internal links - suggest adding links
+    case "NO_INTERNAL_LINKS":
+    case "LINKS_NO_INTERNAL":
+    case "NO_CONTENT_INTERNAL_LINKS":
+      return {
+        issue: { code: issue.code, message: "No internal links found", severity: "warning" },
+        file: "src/components/Footer.tsx",
+        before: null,
+        after: `// Add internal navigation links to your footer or content
+// Example: <Link to="/about">About</Link>`,
+        explanation: "Add internal links to help search engines discover your content",
+        skipped: true,
+        skipReason: "Requires manual content updates - add links to your navigation and content"
+      };
+    // Preconnect issues
+    case "GOOGLE_FONTS_NO_PRECONNECT":
+    case "MISSING_PRECONNECT":
+      return generatePreconnectFix(context);
+    // Favicon/icons
+    case "HTML_NO_FAVICON":
+    case "HTML_NO_APPLE_TOUCH_ICON":
+    case "FAVICON_MISSING":
+      return generateFaviconFix(context);
+    // Charset/lang
+    case "HTML_NO_CHARSET":
+    case "HTML_NOT_UTF8":
+      return generateCharsetFix(context);
+    case "HTML_NO_LANG":
+    case "LANG_ATTR_MISSING":
+      return generateLangFix(context);
+    // AI/LLMs.txt
+    case "AI_NO_LLMS_TXT":
+      return generateLlmsTxtFix(context, siteName, fullUrl);
+    default:
+      return null;
+  }
+}
+function generateTitleFix(context, siteName) {
+  const { htmlPath, htmlContent, framework } = context;
+  if (framework.metaPattern === "html-head") {
+    const titleTag = `<title>${siteName} - Your Product Tagline</title>`;
+    if (htmlContent.includes("<title>")) {
+      const before = htmlContent.match(/<title>.*?<\/title>/)?.[0] || "";
+      return {
+        issue: { code: "MISSING_TITLE", message: "Missing or empty title tag", severity: "critical" },
+        file: htmlPath,
+        before,
+        after: titleTag,
+        explanation: "Updated the title tag with a descriptive title"
+      };
+    } else {
+      return {
+        issue: { code: "MISSING_TITLE", message: "Missing title tag", severity: "critical" },
+        file: htmlPath,
+        before: "<head>",
+        after: `<head>
+    ${titleTag}`,
+        explanation: "Added a title tag to the document head"
+      };
+    }
+  }
+  return {
+    issue: { code: "MISSING_TITLE", message: "Missing title tag", severity: "critical" },
+    file: htmlPath,
+    before: null,
+    after: `<title>${siteName} - Your Product Tagline</title>`,
+    explanation: `Add title using ${framework.name} patterns`
+  };
+}
+function generateMetaDescFix(context, siteName) {
+  const { htmlPath, htmlContent, framework, headManager } = context;
+  const description = `${siteName} - A brief, compelling description of your product or service. Include key features and benefits.`;
+  if (headManager.managed) {
+    return {
+      issue: { code: "MISSING_META_DESC", message: "Missing meta description", severity: "critical" },
+      file: htmlPath,
+      before: null,
+      after: `<meta name="description" content="${description}" />`,
+      explanation: `Add meta description in your per-page ${headManager.manager || framework.name} head component instead of ${htmlPath}`,
+      skipped: true,
+      skipReason: headManager.reason
+    };
+  }
+  if (framework.metaPattern === "html-head") {
+    const metaTag = `<meta name="description" content="${description}" />`;
+    if (htmlContent.includes("<title>")) {
+      return {
+        issue: { code: "MISSING_META_DESC", message: "Missing meta description", severity: "critical" },
+        file: htmlPath,
+        before: "</title>",
+        after: `</title>
+    ${metaTag}`,
+        explanation: "Added meta description after the title tag"
+      };
+    } else {
+      return {
+        issue: { code: "MISSING_META_DESC", message: "Missing meta description", severity: "critical" },
+        file: htmlPath,
+        before: "<head>",
+        after: `<head>
+    ${metaTag}`,
+        explanation: "Added meta description to the document head"
+      };
+    }
+  }
+  return {
+    issue: { code: "MISSING_META_DESC", message: "Missing meta description", severity: "critical" },
+    file: htmlPath,
+    before: null,
+    after: `<meta name="description" content="${description}" />`,
+    explanation: `Add meta description using ${framework.name} patterns`,
+    skipped: true,
+    skipReason: `Requires framework-specific head update for ${framework.name}`
+  };
+}
+function generateCanonicalFix(context, url) {
+  const { htmlPath, htmlContent, framework, headManager } = context;
+  const canonicalTag = `<link rel="canonical" href="${url}" />`;
+  if (headManager.managed) {
+    return {
+      issue: { code: "MISSING_CANONICAL", message: "No canonical URL specified", severity: "warning" },
+      file: htmlPath,
+      before: null,
+      after: canonicalTag,
+      explanation: `Set per-page canonical URLs in your ${headManager.manager || framework.name} head component instead of ${htmlPath}`,
+      skipped: true,
+      skipReason: headManager.reason
+    };
+  }
+  if (htmlContent.includes('rel="canonical"') || htmlContent.includes("rel='canonical'")) {
+    return {
+      issue: { code: "MISSING_CANONICAL", message: "No canonical URL specified", severity: "warning" },
+      file: htmlPath,
+      before: null,
+      after: canonicalTag,
+      explanation: "Canonical URL already exists",
+      skipped: true,
+      skipReason: "Canonical tag already present"
+    };
+  }
+  if (framework.metaPattern === "html-head") {
+    return {
+      issue: { code: "MISSING_CANONICAL", message: "No canonical URL specified", severity: "warning" },
+      file: htmlPath,
+      before: "</head>",
+      after: `    ${canonicalTag}
+  </head>`,
+      explanation: "Added canonical URL to prevent duplicate content issues"
+    };
+  }
+  return {
+    issue: { code: "MISSING_CANONICAL", message: "No canonical URL specified", severity: "warning" },
+    file: htmlPath,
+    before: null,
+    after: canonicalTag,
+    explanation: `Add canonical URL using ${framework.name} patterns`,
+    skipped: true,
+    skipReason: `Requires framework-specific head update for ${framework.name}`
+  };
+}
+function generateViewportFix(context) {
+  const { htmlPath, htmlContent, framework } = context;
+  const viewportTag = '<meta name="viewport" content="width=device-width, initial-scale=1.0" />';
+  if (framework.metaPattern === "html-head" && !htmlContent.includes("viewport")) {
+    return {
+      issue: { code: "MISSING_VIEWPORT", message: "Missing viewport meta tag", severity: "critical" },
+      file: htmlPath,
+      before: "<head>",
+      after: `<head>
+    ${viewportTag}`,
+      explanation: "Added viewport meta tag for mobile responsiveness"
+    };
+  }
+  return {
+    issue: { code: "MISSING_VIEWPORT", message: "Missing viewport meta tag", severity: "critical" },
+    file: htmlPath,
+    before: null,
+    after: viewportTag,
+    explanation: "Add viewport meta tag for mobile-first indexing"
+  };
+}
+function generateOGFix(context, siteName, url) {
+  const { htmlPath, htmlContent, framework, headManager } = context;
+  if (headManager.managed) {
+    const fwFix = getFrameworkSpecificFix(framework, {
+      siteName,
+      siteUrl: url,
+      title: `${siteName} - Your tagline here`,
+      description: `${siteName} - A compelling description of your product or service.`,
+      image: `${url.replace(/\/$/, "")}/og-image.png`
+    });
+    return {
+      issue: { code: "MISSING_OG_TAGS", message: "Missing Open Graph tags", severity: "warning" },
+      file: fwFix.file,
+      before: null,
+      after: fwFix.code,
+      explanation: `Add Open Graph tags in your per-page ${headManager.manager || framework.name} head component instead of splicing static tags into ${htmlPath}`,
+      skipped: true,
+      skipReason: headManager.reason
+    };
+  }
+  const missingTags = [];
+  if (!htmlContent.includes("og:image")) {
+    missingTags.push(`<meta property="og:image" content="${url}/og-image.png" />`);
+  }
+  if (!htmlContent.includes("og:url")) {
+    missingTags.push(`<meta property="og:url" content="${url}" />`);
+  }
+  if (missingTags.length === 0) {
+    return {
+      issue: { code: "MISSING_OG_TAGS", message: "Missing Open Graph tags", severity: "warning" },
+      file: htmlPath,
+      before: null,
+      after: "",
+      explanation: "All essential OG tags are present",
+      skipped: true,
+      skipReason: "OG tags already exist"
+    };
+  }
+  const ogTags = `<!-- RankCLI: Missing OG tags -->
+    ${missingTags.join("\n    ")}`;
+  return {
+    issue: { code: "MISSING_OG_TAGS", message: "Missing Open Graph tags", severity: "warning" },
+    file: htmlPath,
+    before: "</head>",
+    after: `    ${ogTags}
+  </head>`,
+    explanation: `Added missing Open Graph meta tags: ${missingTags.length} tag(s)`
+  };
+}
+function generateTwitterFix(context, siteName) {
+  const { htmlPath, framework, headManager, url } = context;
+  if (headManager.managed) {
+    const fullUrl = url || "https://example.com";
+    const fwFix = getFrameworkSpecificFix(framework, {
+      siteName,
+      siteUrl: fullUrl,
+      title: `${siteName} - Your tagline here`,
+      description: `${siteName} - A compelling description of your product or service.`,
+      image: `${fullUrl.replace(/\/$/, "")}/og-image.png`
+    });
+    return {
+      issue: { code: "MISSING_TWITTER_CARD", message: "Missing Twitter Card meta tags", severity: "info" },
+      file: fwFix.file,
+      before: null,
+      after: fwFix.code,
+      explanation: `Add Twitter Card tags in your per-page ${headManager.manager || framework.name} head component instead of splicing static tags into ${htmlPath}`,
+      skipped: true,
+      skipReason: headManager.reason
+    };
+  }
+  const twitterTags = `<!-- Twitter -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="${siteName} - Your Product Tagline" />
+    <meta name="twitter:description" content="A compelling description for Twitter sharing." />
+    <meta name="twitter:image" content="/og-image.png" />`;
+  return {
+    issue: { code: "MISSING_TWITTER_CARD", message: "Missing Twitter Card meta tags", severity: "info" },
+    file: htmlPath,
+    before: "</head>",
+    after: `    ${twitterTags}
+  </head>`,
+    explanation: "Added Twitter Card meta tags for better X/Twitter sharing"
+  };
+}
+function generateSchemaFix(context, siteName, url) {
+  const { htmlPath, htmlContent, framework, headManager } = context;
+  const $ = cheerio64.load(htmlContent || "");
+  const title = $("title").first().text().trim();
+  const description = ($('meta[name="description"]').attr("content") || "").trim();
+  let origin = url;
+  try {
+    origin = new URL(url).origin;
+  } catch {
+  }
+  const graph = pageSchemaGraph({
+    siteName,
+    siteUrl: origin,
+    pageUrl: url,
+    pageTitle: title,
+    description
+  });
+  const types = graph.map((node) => node["@type"]).join(" + ");
+  const schemaScript = `<script type="application/ld+json">
+${JSON.stringify(graph, null, 2)}
+    </script>`;
+  if (headManager.managed) {
+    return {
+      issue: { code: "MISSING_SCHEMA", message: "No JSON-LD structured data found", severity: "warning" },
+      file: htmlPath,
+      before: null,
+      after: schemaScript,
+      explanation: `Emit ${types} JSON-LD from your per-page ${headManager.manager || framework.name} head component instead of splicing static JSON-LD into ${htmlPath}`,
+      skipped: true,
+      skipReason: headManager.reason
+    };
+  }
+  return {
+    issue: { code: "MISSING_SCHEMA", message: "No JSON-LD structured data found", severity: "warning" },
+    file: htmlPath,
+    before: "</head>",
+    after: `    ${schemaScript}
+  </head>`,
+    explanation: `Added ${types} JSON-LD built from the page's own title and description`
+  };
+}
+function generateRobotsFix(context, url) {
+  const robotsTxt = `# robots.txt for ${new URL(url).hostname}
+User-agent: *
+Allow: /
+
+# Sitemap
+Sitemap: ${url}/sitemap.xml`;
+  return {
+    issue: { code: "MISSING_ROBOTS", message: "No robots.txt file found", severity: "warning" },
+    file: "public/robots.txt",
+    before: null,
+    after: robotsTxt,
+    explanation: "Created robots.txt to provide crawling instructions to search engines"
+  };
+}
+function generateSitemapFix(context, url) {
+  const sitemap2 = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url>
+    <loc>${url}</loc>
+    <lastmod>${(/* @__PURE__ */ new Date()).toISOString().split("T")[0]}</lastmod>
+    <priority>1.0</priority>
+  </url>
+</urlset>`;
+  return {
+    issue: { code: "MISSING_SITEMAP", message: "No sitemap.xml found", severity: "warning" },
+    file: "public/sitemap.xml",
+    before: null,
+    after: sitemap2,
+    explanation: "Created sitemap.xml to help search engines discover all pages"
+  };
+}
+function generateSPAMetaFix(context, framework) {
+  const { url } = context;
+  const fullUrl = url || "https://example.com";
+  const siteName = new URL(fullUrl).hostname.replace("www.", "").split(".")[0];
+  const capitalizedName = siteName.charAt(0).toUpperCase() + siteName.slice(1);
+  const generatedCode = getFrameworkSpecificFix(framework, {
+    siteName: capitalizedName,
+    siteUrl: fullUrl,
+    title: `${capitalizedName} - Your tagline here`,
+    description: `${capitalizedName} - A compelling description of your product or service.`,
+    image: `${fullUrl}/og-image.png`
+  });
+  const installInstructions = generatedCode.installCommands ? `
+
+Install: ${generatedCode.installCommands.join(" && ")}` : "";
+  return {
+    issue: { code: "SPA_NO_META_MANAGEMENT", message: "SPA without dynamic meta tag management", severity: "warning" },
+    file: generatedCode.file,
+    before: null,
+    after: generatedCode.code,
+    explanation: generatedCode.explanation + installInstructions
+  };
+}
+function generatePreconnectFix(context) {
+  const { htmlPath, htmlContent } = context;
+  const preconnects = `<!-- Preconnect to external origins -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />`;
+  return {
+    issue: { code: "MISSING_PRECONNECT", message: "Missing preconnect hints", severity: "info" },
+    file: htmlPath,
+    before: "<head>",
+    after: `<head>
+    ${preconnects}`,
+    explanation: "Added preconnect hints to speed up loading of external resources"
+  };
+}
+function generateFaviconFix(context) {
+  const { htmlPath } = context;
+  const faviconTags = `<!-- Favicons -->
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />`;
+  return {
+    issue: { code: "HTML_NO_FAVICON", message: "Missing favicon", severity: "info" },
+    file: htmlPath,
+    before: "<head>",
+    after: `<head>
+    ${faviconTags}`,
+    explanation: "Added favicon links. Create favicon files in public/ directory."
+  };
+}
+function generateCharsetFix(context) {
+  const { htmlPath, htmlContent } = context;
+  if (htmlContent.includes("charset")) {
+    return {
+      issue: { code: "HTML_NO_CHARSET", message: "Missing charset", severity: "warning" },
+      file: htmlPath,
+      before: null,
+      after: '<meta charset="UTF-8" />',
+      skipped: true,
+      skipReason: "Charset already defined",
+      explanation: "Charset is already present"
+    };
+  }
+  return {
+    issue: { code: "HTML_NO_CHARSET", message: "Missing charset declaration", severity: "warning" },
+    file: htmlPath,
+    before: "<head>",
+    after: '<head>\n    <meta charset="UTF-8" />',
+    explanation: "Added UTF-8 charset declaration as first element in head"
+  };
+}
+function generateLangFix(context) {
+  const { htmlPath, htmlContent } = context;
+  if (htmlContent.includes("<html") && !htmlContent.includes("lang=")) {
+    return {
+      issue: { code: "HTML_NO_LANG", message: "Missing lang attribute", severity: "warning" },
+      file: htmlPath,
+      before: "<html>",
+      after: '<html lang="en">',
+      explanation: "Added lang attribute for accessibility and SEO"
+    };
+  }
+  return {
+    issue: { code: "HTML_NO_LANG", message: "Missing lang attribute", severity: "warning" },
+    file: htmlPath,
+    before: "<html",
+    after: '<html lang="en"',
+    explanation: "Added lang attribute for accessibility and SEO"
+  };
+}
+function generateLlmsTxtFix(context, siteName, url) {
+  const llmsTxt2 = `# ${siteName}
+> ${siteName} - A brief description of your product/service
+
+## About
+${siteName} is... [Add your description here]
+
+## Features
+- Feature 1
+- Feature 2
+- Feature 3
+
+## Links
+- Homepage: ${url}
+- Documentation: ${url}/docs
+- API: ${url}/api
+
+## Contact
+- Email: hello@${new URL(url).hostname}
+`;
+  return {
+    issue: { code: "AI_NO_LLMS_TXT", message: "No llms.txt file for AI crawlers", severity: "info" },
+    file: "public/llms.txt",
+    before: null,
+    after: llmsTxt2,
+    explanation: "Created llms.txt to help AI systems understand your site. Customize the content."
+  };
+}
+async function applyFixes(fixes, options) {
+  const { cwd, dryRun = false } = options;
+  const applied = [];
+  const skipped = [];
+  for (const fix of fixes) {
+    if (fix.skipped) {
+      skipped.push(fix);
+      continue;
+    }
+    try {
+      const filePath = join8(cwd, fix.file);
+      if (dryRun) {
+        applied.push({ ...fix, applied: false });
+        continue;
+      }
+      if (fix.before === null) {
+        const dir = join8(cwd, fix.file.split("/").slice(0, -1).join("/"));
+        if (dir !== cwd && !existsSync7(dir)) {
+          const { mkdirSync: mkdirSync3 } = await Promise.resolve(/* import() */).then(__nccwpck_require__.t.bind(__nccwpck_require__, 9896, 19));
+          mkdirSync3(dir, { recursive: true });
+        }
+        writeFileSync4(filePath, fix.after, "utf-8");
+        applied.push({ ...fix, applied: true });
+      } else if (existsSync7(filePath)) {
+        let content = readFileSync7(filePath, "utf-8");
+        if (content.includes(fix.before)) {
+          content = content.replace(fix.before, fix.after);
+          writeFileSync4(filePath, content, "utf-8");
+          applied.push({ ...fix, applied: true });
+        } else {
+          skipped.push({ ...fix, skipped: true, skipReason: "Pattern not found in file" });
+        }
+      } else {
+        skipped.push({ ...fix, skipped: true, skipReason: "File not found" });
+      }
+    } catch (error) {
+      skipped.push({
+        ...fix,
+        skipped: true,
+        skipReason: error instanceof Error ? error.message : "Unknown error"
+      });
+    }
+  }
+  return { applied, skipped };
+}
 
 // src/fixer/deterministic.ts
 function xmlEscape(value) {
@@ -121980,15 +123374,7 @@ ${links}
 `;
 }
 function jsonLdBlock(siteName, siteUrl, description) {
-  const base = siteUrl.replace(/\/$/, "");
-  const graph = [
-    generateWebSiteSchema({ name: siteName, url: base, ...description ? { description } : {} }),
-    generateOrganizationSchema({ name: siteName, url: base, ...description ? { description } : {} })
-  ];
-  return `    <script type="application/ld+json">
-${JSON.stringify(graph, null, 2).split("\n").map((line) => `    ${line}`).join("\n")}
-    </script>
-`;
+  return pageSchemaBlock({ siteName, siteUrl, description });
 }
 var SCHEMA_CODES = (/* unused pure expression or super */ null && ([
   "SCHEMA_MISSING",
@@ -122042,7 +123428,7 @@ function buildDeterministicFixes(input) {
     addressed.push("LLMS_TXT_MISSING");
   }
   const indexHtml = input.existing.indexHtml;
-  if (has(...SCHEMA_CODES) && indexHtml && !indexHtml.includes("application/ld+json") && indexHtml.includes("</head>")) {
+  if (!input.hasPerPageHeadManager && has(...SCHEMA_CODES) && indexHtml && !indexHtml.includes("application/ld+json") && indexHtml.includes("</head>")) {
     files.push({
       path: `${root}index.html`,
       content: indexHtml.replace("</head>", `${jsonLdBlock(input.siteName, base, description)}  </head>`),
@@ -122271,7 +123657,112 @@ function inventedFacts(original, replacement) {
 function isSharedShell(html) {
   return /<div[^>]+id=["'](root|app|__next|__nuxt)["']/i.test(html);
 }
-function assessReplacement(path3, original, replacement) {
+function extractHead(html) {
+  const start = html.search(/<head\b/i);
+  const end = html.search(/<\/head>/i);
+  return start >= 0 && end > start ? html.slice(start, end) : html;
+}
+function findPerPageHeadTags(html) {
+  const head = extractHead(html);
+  const found = /* @__PURE__ */ new Set();
+  for (const m of head.matchAll(/<meta\b[^>]+(?:name|property)=["']([^"']+)["'][^>]*>/gi)) {
+    const key = m[1].trim().toLowerCase();
+    if (key === "description" || key.startsWith("og:") || key.startsWith("twitter:")) found.add(key);
+  }
+  if (/<script\b[^>]+type=["']application\/ld\+json["']/i.test(head)) found.add("application/ld+json");
+  return [...found].sort();
+}
+var LOCAL_ASSET_EXT = /\.(?:png|jpe?g|webp|avif|gif|svg|ico|woff2?|ttf|otf|css|js|mjs|webmanifest|mp4)$/i;
+function extractLocalAssetPaths(html, siteOrigin) {
+  const found = /* @__PURE__ */ new Set();
+  const originEscaped = siteOrigin ? siteOrigin.replace(/\/$/, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&") : null;
+  const checkRaw = (raw) => {
+    const trimmed = raw.trim().split(/[?#]/)[0];
+    if (!trimmed) return;
+    let relPath = null;
+    if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
+      relPath = trimmed;
+    } else if (originEscaped) {
+      const m = trimmed.match(new RegExp(`^${originEscaped}(\\/.+)$`, "i"));
+      if (m) relPath = m[1];
+    }
+    if (!relPath || relPath.startsWith("/src/") || relPath.startsWith("/assets/")) return;
+    if (LOCAL_ASSET_EXT.test(relPath)) found.add(relPath);
+  };
+  for (const m of html.matchAll(/(?:href|src|content)\s*=\s*["']([^"']+)["']/gi)) checkRaw(m[1]);
+  for (const m of html.matchAll(/"(?:logo|image|url|contentUrl|thumbnailUrl)"\s*:\s*"([^"]+)"/gi)) checkRaw(m[1]);
+  return found;
+}
+function hasSearchAction(html) {
+  for (const m of html.matchAll(/<script\b[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
+    if (/"@type"\s*:\s*"SearchAction"/i.test(m[1])) return true;
+  }
+  return false;
+}
+function hasSelfHostedFontPreload(html) {
+  return /<link\b[^>]+rel=["']preload["'][^>]+as=["']font["']|<link\b[^>]+as=["']font["'][^>]+rel=["']preload["']/i.test(html);
+}
+function hasGoogleFontsStylesheet(html) {
+  return /<link\b[^>]+href=["']https?:\/\/fonts\.googleapis\.com\/css/i.test(html);
+}
+function findDestructiveGlobalCss(html) {
+  for (const m of html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)) {
+    if (/(?:^|[},;\s])img\s*\{[^}]*aspect-ratio\s*:/i.test(m[1])) {
+      return "global `img { aspect-ratio: ... }` rule distorts logos, icons, and avatars";
+    }
+  }
+  return null;
+}
+function findPlaceholderStyle(html) {
+  for (const m of html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)) {
+    const css = m[1].trim();
+    if (!css.replace(/\/\*[\s\S]*?\*\//g, "").trim()) return "empty or comment-only <style> block";
+    if (/would go here|placeholder|todo/i.test(css)) return "placeholder comment inside <style> block";
+  }
+  return null;
+}
+function findInvalidHexColors(text) {
+  const bad = /* @__PURE__ */ new Set();
+  for (const m of text.matchAll(/(?:color|background|border[^:;]*|fill|stroke)\s*:[^;}"']*#([0-9a-fA-F]{5}|[0-9a-fA-F]{7})\b/gi)) {
+    bad.add(`#${m[1]}`);
+  }
+  return bad;
+}
+function findNonRenderedSocialImagePreloads(html) {
+  const bad = /* @__PURE__ */ new Set();
+  const head = extractHead(html);
+  for (const m of head.matchAll(/<link\b[^>]*>/gi)) {
+    const tag = m[0];
+    if (!/\brel=["']preload["']/i.test(tag)) continue;
+    const hrefMatch = tag.match(/\bhref=["']([^"']+)["']/i);
+    if (!hrefMatch) continue;
+    const href = hrefMatch[1].trim();
+    if (/(?:^|\/)(?:og[-_]?image|twitter[-_]?image|social[-_]?card|open[-_]?graph)/i.test(href)) {
+      bad.add(href);
+    }
+  }
+  return bad;
+}
+function countHeadSingletonTags(html) {
+  const counts = /* @__PURE__ */ new Map();
+  const bump = (key) => counts.set(key, (counts.get(key) ?? 0) + 1);
+  const head = extractHead(html);
+  for (const m of head.matchAll(/<meta\b[^>]+name=["'](theme-color|color-scheme|msapplication-TileColor)["'][^>]*>/gi)) {
+    bump(`meta[name=${m[1].toLowerCase()}]`);
+  }
+  for (const m of head.matchAll(/<link\b[^>]*>/gi)) {
+    const tag = m[0];
+    const rel = tag.match(/\brel=["']([^"']+)["']/i)?.[1].trim().toLowerCase();
+    const href = tag.match(/\bhref=["']([^"']+)["']/i)?.[1].trim();
+    if (rel === "manifest" || rel === "apple-touch-icon") {
+      bump(`link[rel=${rel}]`);
+    } else if (rel === "icon" && href) {
+      bump(`link[rel=icon][href=${href}]`);
+    }
+  }
+  return counts;
+}
+function assessReplacement(path3, original, replacement, options = {}) {
   const concerns = [];
   const add = (code, detail) => concerns.push({ code, detail });
   for (const { pattern, what } of PLACEHOLDERS) {
@@ -122283,13 +123774,81 @@ function assessReplacement(path3, original, replacement) {
   for (const fact of inventedFacts(original, replacement)) {
     add("invented_business_fact", `adds ${fact}, which the original does not contain`);
   }
-  if (/\.html?$/i.test(path3) && isSharedShell(replacement)) {
+  if (HTML_EXT.test(path3) && isSharedShell(replacement)) {
     const addsCanonical = /<link[^>]+rel=["']canonical["']/i.test(replacement) && !(original && /<link[^>]+rel=["']canonical["']/i.test(original));
     if (addsCanonical) {
       add(
         "canonical_in_shared_shell",
         `${path3} mounts a single-page app, so a canonical here applies to every route`
       );
+    }
+    const originalHeadWarning = original !== null && /<!--[\s\S]*?(?:react-helmet|helmet|don't add those tags|do not add (?:meta|og|canonical)|per-page)[\s\S]*?-->/i.test(
+      extractHead(original)
+    );
+    if (options.hasPerPageHeadManager || originalHeadWarning) {
+      const beforeTags = new Set(original ? findPerPageHeadTags(original) : []);
+      const addedTags = findPerPageHeadTags(replacement).filter((t) => !beforeTags.has(t));
+      if (addedTags.length > 0) {
+        add(
+          "per_page_meta_in_shared_shell",
+          `adds per-page head tag(s) (${addedTags.join(", ")}) to shared SPA shell ${path3}`
+        );
+      }
+    }
+  }
+  if (HTML_EXT.test(path3)) {
+    if (options.repoFiles && options.repoFiles.length > 0) {
+      const repoSet = new Set(options.repoFiles);
+      const beforeAssets = original ? extractLocalAssetPaths(original, options.siteOrigin) : /* @__PURE__ */ new Set();
+      const afterAssets = extractLocalAssetPaths(replacement, options.siteOrigin);
+      const servedRoot = options.servedRoot ?? "";
+      const appRoot = options.appRoot ?? "";
+      const missingAssets = [];
+      for (const rel of afterAssets) {
+        if (beforeAssets.has(rel)) continue;
+        const trimmed = rel.replace(/^\//, "");
+        if (![`${servedRoot}${trimmed}`, `${appRoot}${trimmed}`, trimmed].some((c) => repoSet.has(c))) {
+          missingAssets.push(rel);
+        }
+      }
+      if (missingAssets.length > 0) {
+        add("missing_local_asset", `references local asset(s) absent from repository: ${missingAssets.join(", ")}`);
+      }
+    }
+    if (hasSearchAction(replacement) && !(original && hasSearchAction(original))) {
+      add("invented_search_action", "adds a JSON-LD SearchAction without verifying a working search route exists");
+    }
+    const badCss = findDestructiveGlobalCss(replacement);
+    if (badCss && !(original && findDestructiveGlobalCss(original))) {
+      add("destructive_global_css", badCss);
+    }
+    const placeholderCss = findPlaceholderStyle(replacement);
+    if (placeholderCss && !(original && findPlaceholderStyle(original))) {
+      add("placeholder_style", placeholderCss);
+    }
+    if (original && hasSelfHostedFontPreload(original) && !hasGoogleFontsStylesheet(original) && hasGoogleFontsStylesheet(replacement)) {
+      add("unrequested_external_fonts", "adds a render-blocking fonts.googleapis.com stylesheet even though fonts are self-hosted");
+    }
+    const beforeHex = original ? findInvalidHexColors(original) : /* @__PURE__ */ new Set();
+    const addedBadHex = [...findInvalidHexColors(replacement)].filter((h) => !beforeHex.has(h));
+    if (addedBadHex.length > 0) {
+      add("invalid_hex_color", `introduces malformed CSS hex color(s): ${addedBadHex.join(", ")}`);
+    }
+    const beforeSocialPreloads = original ? findNonRenderedSocialImagePreloads(original) : /* @__PURE__ */ new Set();
+    const addedSocialPreloads = [...findNonRenderedSocialImagePreloads(replacement)].filter((h) => !beforeSocialPreloads.has(h));
+    if (addedSocialPreloads.length > 0) {
+      add("non_rendered_social_image_preload", `preloads social card image(s) not rendered on the page: ${addedSocialPreloads.join(", ")}`);
+    }
+    const beforeSingletons = original ? countHeadSingletonTags(original) : /* @__PURE__ */ new Map();
+    const afterSingletons = countHeadSingletonTags(replacement);
+    const duplicated = [];
+    for (const [key, count] of afterSingletons.entries()) {
+      if (count > 1 && count > (beforeSingletons.get(key) ?? 0)) {
+        duplicated.push(`${key} (${count}x)`);
+      }
+    }
+    if (duplicated.length > 0) {
+      add("duplicate_head_tags", `duplicates existing <head> tag(s): ${duplicated.join(", ")}`);
     }
   }
   if (/\.json$/i.test(path3) || /\.webmanifest$/i.test(path3)) {
@@ -122648,8 +124207,8 @@ function shouldRunAudit(config) {
     return false;
   }
   const lastRun = new Date(lastRunAt).getTime();
-  const now = Date.now();
-  const elapsed = now - lastRun;
+  const now2 = Date.now();
+  const elapsed = now2 - lastRun;
   return elapsed >= interval;
 }
 function calculateNextRun(schedule) {
@@ -124791,22 +126350,22 @@ var RankTracker = class {
 // src/analyzers/index.ts
 var analyzers_exports = {};
 (0,chunk_6BWS3CLP/* __export */.V)(analyzers_exports, {
-  AI_CRAWLERS_INFO: () => chunk_ZNDXIGWA/* AI_CRAWLERS_INFO */.E0,
-  analyzeCitationReadiness: () => chunk_ZNDXIGWA/* analyzeCitationReadiness */.g0,
+  AI_CRAWLERS_INFO: () => chunk_G4AMJXBU/* AI_CRAWLERS_INFO */.E0,
+  analyzeCitationReadiness: () => chunk_G4AMJXBU/* analyzeCitationReadiness */.g0,
   analyzeComprehensive: () => analyzeComprehensive,
-  analyzeContentStructure: () => chunk_ZNDXIGWA/* analyzeContentStructure */.d8,
+  analyzeContentStructure: () => chunk_G4AMJXBU/* analyzeContentStructure */.d8,
   analyzeCoreWebVitals: () => chunk_4E4MQOSP/* analyzeCoreWebVitals */.j,
-  analyzeEntityExtraction: () => chunk_ZNDXIGWA/* analyzeEntityExtraction */.J6,
-  analyzeGEO: () => chunk_ZNDXIGWA/* analyzeGEO */.YR,
+  analyzeEntityExtraction: () => chunk_G4AMJXBU/* analyzeEntityExtraction */.J6,
+  analyzeGEO: () => chunk_G4AMJXBU/* analyzeGEO */.YR,
   analyzeImages: () => chunk_2JADKV3Z/* analyzeImages */.B,
   analyzeInternalLinking: () => chunk_K6VSXDD6/* analyzeInternalLinking */.W,
   analyzeMobileSEO: () => chunk_M27NQCWW/* analyzeMobileSEO */.I,
-  analyzeRobotsTxtForAI: () => chunk_ZNDXIGWA/* analyzeRobotsTxtForAI */.bG,
+  analyzeRobotsTxtForAI: () => chunk_G4AMJXBU/* analyzeRobotsTxtForAI */.bG,
   analyzeSecurityHeaders: () => chunk_AK2IC22C/* analyzeSecurityHeaders */.$,
   analyzeStructuredData: () => chunk_VSQD74I7/* analyzeStructuredData */.y,
-  calculateLLMSignals: () => chunk_ZNDXIGWA/* calculateLLMSignals */.z6,
-  detectRenderingMode: () => chunk_ZNDXIGWA/* detectRenderingMode */.rl,
-  generateAIFriendlyRobotsTxt: () => chunk_ZNDXIGWA/* generateAIFriendlyRobotsTxt */.mT,
+  calculateLLMSignals: () => chunk_G4AMJXBU/* calculateLLMSignals */.z6,
+  detectRenderingMode: () => chunk_G4AMJXBU/* detectRenderingMode */.rl,
+  generateAIFriendlyRobotsTxt: () => chunk_G4AMJXBU/* generateAIFriendlyRobotsTxt */.mT,
   generateResponsiveImage: () => chunk_2JADKV3Z/* generateResponsiveImage */.X,
   generateSchemaTemplate: () => chunk_VSQD74I7/* generateSchemaTemplate */.J,
   generateSecurityHeaders: () => chunk_AK2IC22C/* generateSecurityHeaders */.O,
@@ -124814,7 +126373,7 @@ var analyzers_exports = {};
 });
 async function analyzeComprehensive(html, url, options = {}) {
   const { robotsTxt, headers } = options;
-  const { analyzeGEO: analyzeGEO2 } = await __nccwpck_require__.e(/* import() */ 731).then(__nccwpck_require__.bind(__nccwpck_require__, 7731));
+  const { analyzeGEO: analyzeGEO2 } = await __nccwpck_require__.e(/* import() */ 973).then(__nccwpck_require__.bind(__nccwpck_require__, 9973));
   const { analyzeCoreWebVitals: analyzeCoreWebVitals2 } = await __nccwpck_require__.e(/* import() */ 890).then(__nccwpck_require__.bind(__nccwpck_require__, 7890));
   const { analyzeSecurityHeaders: analyzeSecurityHeaders3 } = await __nccwpck_require__.e(/* import() */ 823).then(__nccwpck_require__.bind(__nccwpck_require__, 5823));
   const { analyzeStructuredData: analyzeStructuredData3 } = await __nccwpck_require__.e(/* import() */ 254).then(__nccwpck_require__.bind(__nccwpck_require__, 2254));
@@ -124860,8 +126419,9 @@ async function analyzeComprehensive(html, url, options = {}) {
     geo.score * weights.geo + coreWebVitals.overallScore * weights.cwv + securityScore * weights.security + structuredData.score * weights.schema + images.score * weights.images + internalLinking.score * weights.links + mobile.score * weights.mobile
   );
   const prioritizedRecommendations = [];
-  if (geo.aiCrawlerAccess.blockedCrawlers.length > 0) {
-    prioritizedRecommendations.push("\u{1F6A8} URGENT: Unblock AI crawlers (GPTBot, PerplexityBot) in robots.txt");
+  const blockedForAnswers = [...geo.aiCrawlerAccess.byClass.search.blocked, ...geo.aiCrawlerAccess.byClass["ai-search"].blocked];
+  if (blockedForAnswers.length > 0) {
+    prioritizedRecommendations.push(`\u{1F6A8} URGENT: Allow ${blockedForAnswers.join(", ")} in robots.txt - AI answers draw from them`);
   }
   if (geo.aiCrawlerAccess.jsRenderingRequired && !geo.aiCrawlerAccess.hasPrerendering) {
     prioritizedRecommendations.push("\u{1F6A8} URGENT: Implement SSR - AI crawlers cannot see your JS-rendered content");
@@ -125130,12 +126690,23 @@ function formatPRComment(summary, gate) {
         }
         comment += '\n';
     }
+    // Actionable fix bridge when issues were found
+    if (issuesCount > 0) {
+        const safeUrl = url.replace(/`/g, '');
+        const fixHref = `https://rankcli.dev/signup?site=${encodeURIComponent(safeUrl)}&intent=pr`;
+        comment += `### Fix these issues
+
+- **Automated GitHub PR (first PR free):** [Open Auto-Fix PR on RankCLI](${fixHref})
+- **Using Cursor, Claude Code, Lovable, Bolt, or v0?** Run \`npx @rankcli/cli audit --url ${safeUrl} -o prompt\` for a paste-ready, framework-safe fix prompt.
+
+`;
+    }
     // Footer
     comment += `---
 :robot: Powered by [RankCLI](https://rankcli.dev)`;
     return comment;
 }
-//# sourceMappingURL=data:application/json;base64,eyJ2ZXJzaW9uIjozLCJmaWxlIjoiIiwic291cmNlUm9vdCI6IiIsInNvdXJjZXMiOlsiZmlsZTovLy90bXAvY2xhdWRlLTEwMDAvLWhvbWUtYnNiLUNvZGUtcHJvZHVjdHMtcmFua2NsaS1kZXYvZmRhMjdiMzctZTYzNi00ODA5LWE1ZTYtOTZhMWY0MDhmY2NlL3NjcmF0Y2hwYWQvcmFua2NsaS1wdWJsaWMvcGFja2FnZXMvZ2l0aHViLWFjdGlvbi9zcmMvYWN0aW9uLnRzIl0sIm5hbWVzIjpbXSwibWFwcGluZ3MiOiJBQWFBLE1BQU0sY0FBYyxHQUE0QixDQUFDLE9BQU8sRUFBRSxTQUFTLENBQUMsQ0FBQztBQUdyRSxNQUFNLGFBQWEsR0FBMkIsQ0FBQyxhQUFhLEVBQUUsUUFBUSxFQUFFLE9BQU8sQ0FBQyxDQUFDO0FBRWpGOzs7O0dBSUc7QUFDSCxNQUFNLENBQUMsTUFBTSxjQUFjLEdBQUcsQ0FBQyxXQUFXLEVBQUUscUJBQXFCLEVBQUUsb0JBQW9CLEVBQUUsZ0JBQWdCLEVBQUUsUUFBUSxDQUFVLENBQUM7QUFFOUgsK0dBQStHO0FBQy9HLE1BQU0sQ0FBQyxNQUFNLGNBQWMsR0FBRyx3QkFBd0IsQ0FBQztBQWtEdkQsTUFBTSxNQUFNLEdBQUcsQ0FBQyxLQUFhLEVBQUUsRUFBRSxDQUFDLEtBQUssQ0FBQyxJQUFJLEVBQUUsQ0FBQyxXQUFXLEVBQUUsS0FBSyxNQUFNLENBQUM7QUFDeEUsTUFBTSxTQUFTLEdBQUcsQ0FBQyxLQUFhLEVBQUUsRUFBRSxDQUFDLEtBQUssQ0FBQyxLQUFLLENBQUMsR0FBRyxDQUFDLENBQUMsR0FBRyxDQUFDLENBQUMsQ0FBQyxFQUFFLENBQUMsQ0FBQyxDQUFDLElBQUksRUFBRSxDQUFDLENBQUMsTUFBTSxDQUFDLE9BQU8sQ0FBQyxDQUFDO0FBRXpGOztHQUVHO0FBQ0gsTUFBTSxVQUFVLFdBQVcsQ0FBQyxRQUFvQjtJQUM5QyxNQUFNLFFBQVEsR0FBYSxFQUFFLENBQUM7SUFDOUIsTUFBTSxHQUFHLEdBQUcsUUFBUSxDQUFDLEtBQUssQ0FBQyxDQUFDLElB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QUssQ0FBQyxNQUFNLEdBQUcsRUFBRSxPQUFPLENBQUMsQ0FBQyxDQUFDLEVBQUUsTUFBTSxDQUFDO0lBQy9LLENBQUM7SUFFRCxPQUFPLElBQUk7Ozs7Y0FJQyxLQUFLO29CQUNDLE9BQU8sQ0FBQyxZQUFZO21CQUNyQixXQUFXLFVBQVUsT0FBTyxDQUFDLFlBQVksQ0FBQyxDQUFDLENBQUMsS0FBSyxPQUFPLENBQUMsWUFBWSxrQ0FBa0MsQ0FBQyxDQUFDLENBQUMsRUFBRTthQUNsSCxXQUFXO2VBQ1QsYUFBYTs7Q0FFM0IsQ0FBQztJQUVBLHFCQUFxQjtJQUNyQixNQUFNLGVBQWUsR0FBRyxNQUFNLENBQUMsT0FBTyxDQUFDLFVBQVUsQ0FBQyxDQUFDO0lBQ25ELElBQUksZUFBZSxDQUFDLE1BQU0sR0FBRyxDQUFDLEVBQUUsQ0FBQztRQUMvQixPQUFPLElBQUk7Ozs7Q0FJZCxDQUFDO1FBQ0UsS0FBSyxNQUFNLENBQUMsUUFBUSxFQUFFLElBQUksQ0FBQyxJQUFJLGVBQWUsRUFBRSxDQUFDO1lBQy9DLE1BQU0sS0FBSyxHQUFHLElBQUksQ0FBQyxLQUFLLElBQUksRUFBRSxDQUFDLENBQUMsQ0FBQyxvQkFBb0IsQ0FBQyxDQUFDLENBQUMsSUFBSSxDQUFDLEtBQUssSUFBSSxFQUFFLENBQUMsQ0FBQyxDQUFDLFdBQVcsQ0FBQyxDQUFDLENBQUMsS0FBSyxDQUFDO1lBQy9GLE9BQU8sSUFBSSxLQUFLLEtBQUssSUFBSSxrQkFBa0IsQ0FBQyxRQUFRLENBQUMsTUFBTSxJQUFJLENBQUMsS0FBSyxVQUFVLElBQUksQ0FBQyxNQUFNLE1BQU0sQ0FBQztRQUNuRyxDQUFDO1FBQ0QsT0FBTyxJQUFJLElBQUksQ0FBQztJQUNsQixDQUFDO0lBRUQsU0FBUztJQUNULE9BQU8sSUFBSTtrREFDcUMsQ0FBQztJQUVqRCxPQUFPLE9BQU8sQ0FBQztBQUNqQixDQUFDIiwic291cmNlc0NvbnRlbnQiOlsiLyoqXG4gKiBHaXRIdWIgQWN0aW9uIGxvZ2ljOiBpbnB1dHMsIHRoZSBzdW1tYXJ5LCB0aGUgUFIgY29tbWVudC4gUHVyZSBmdW5jdGlvbnMgLSBydW4udHMgZG9lcyB0aGVcbiAqIEkvTywgYW5kIHRoZSBnYXRlIGl0c2VsZiBpcyB0aGUgZW5naW5lJ3MgKGBldmFsdWF0ZUdhdGVgKSwgdGhlIHNhbWUgb25lIGByYW5rY2xpIGF1ZGl0YFxuICogYXBwbGllcy5cbiAqL1xuaW1wb3J0IHR5cGUgeyBBdWRpdElzc3VlLCBHYXRlUmVzdWx0LCBIZWFsdGhTY29yZSwgU2l0ZUF1ZGl0UmVzdWx0IH0gZnJvbSAnQHJhbmtjbGkvYWdlbnQtcnVudGltZSc7XG5cbi8qKlxuICogQWxlcnQgdHJpZ2dlcnMgdGhlIGFjdGlvbiBpbXBsZW1lbnRzOlxuICogLSBlcnJvcjogdGhlIGF1ZGl0IGZvdW5kIGF0IGxlYXN0IG9uZSBlcnJvci1zZXZlcml0eSBpc3N1ZVxuICogLSBmYWlsdXJlOiB0aGUgYWN0aW9uIGZhaWxlZCAoZ2F0ZSB0cmlwcGVkLCBvciB0aGUgc2l0ZSBjb3VsZG4ndCBiZSBhdWRpdGVkKVxuICovXG5leHBvcnQgdHlwZSBBbGVydFRyaWdnZXIgPSAnZXJyb3InIHwgJ2ZhaWx1cmUnO1xuY29uc3QgQUxFUlRfVFJJR0dFUlM6IHJlYWRvbmx5IEFsZXJ0VHJpZ2dlcltdID0gWydlcnJvcicsICdmYWlsdXJlJ107XG5cbmV4cG9ydCB0eXBlIENvbW1lbnRNb2RlID0gJ3JlZ3Jlc3Npb25zJyB8ICdhbHdheXMnIHwgJ25ldmVyJztcbmNvbnN0IENPTU1FTlRfTU9ERVM6IHJlYWRvbmx5IENvbW1lbnRNb2RlW10gPSBbJ3JlZ3Jlc3Npb25zJywgJ2Fsd2F5cycsICduZXZlciddO1xuXG4vKipcbiAqIElucHV0cyB0aGUgYWN0aW9uIHVzZWQgdG8gZGVjbGFyZSBidXQgbmV2ZXIgaW1wbGVtZW50ZWQuIFN0aWxsIGRlY2xhcmVkXG4gKiBpbiBhY3Rpb24ueW1sICh3aXRoIGEgZGVwcmVjYXRpb25NZXNzYWdlKSBzbyBhbiBleGlzdGluZyB3b3JrZmxvdyBnZXRzIGFcbiAqIHdhcm5pbmcgaW5zdGVhZCBvZiBhbiBcIlVuZXhwZWN0ZWQgaW5wdXRcIiBlcnJvci5cbiAqL1xuZXhwb3J0IGNvbnN0IFJFTU9WRURfSU5QVVRTID0gWydjcmVhdGUtcHInLCAncHItdGhyZXNob2xkLWVycm9ycycsICdwci10aHJlc2hvbGQtc2NvcmUnLCAncHItYmFzZS1icmFuY2gnLCAnY2hlY2tzJ10gYXMgY29uc3Q7XG5cbi8qKiBUaGUgbWFya2VyIHRoYXQgaWRlbnRpZmllcyB0aGUgYWN0aW9uJ3MgUFIgY29tbWVudCwgc28gYSBsYXRlciBydW4gdXBkYXRlcyBpdCBpbnN0ZWFkIG9mIGFkZGluZyBhbm90aGVyLiAqL1xuZXhwb3J0IGNvbnN0IENPTU1FTlRfTUFSS0VSID0gJzwhLS0gcmFua2NsaS1hdWRpdCAtLT4nO1xuXG5leHBvcnQgaW50ZXJmYWNlIEFjdGlvbklucHV0cyB7XG4gIHVybD86IHN0cmluZztcbiAgZGlyPzogc3RyaW5nO1xuICAvKiogR2F0ZSBydWxlcyBpbiB0aGUgYC0tZmFpbC1vbmAgc3ludGF4OyB0aGUgbGVnYWN5IGlucHV0cyBhcmUgZm9sZGVkIGluLiAqL1xuICBmYWlsT246IHN0cmluZ1tdO1xuICBiYXNlbGluZT86IHN0cmluZztcbiAgY29uZmlnPzogc3RyaW5nO1xuICBtYXhQYWdlcz86IHN0cmluZztcbiAgLyoqIFwiTmFtZTogdmFsdWVcIiBsaW5lcy4gKi9cbiAgaGVhZGVyczogc3RyaW5nW107XG4gIHJlcG9ydEZpbGU/OiBzdHJpbmc7XG4gIGFwaUtleT86IHN0cmluZztcbiAgZ2l0aHViVG9rZW4/OiBzdHJpbmc7XG4gIGNvbW1lbnRPblByOiBDb21tZW50TW9kZTtcbiAgYW5ub3RhdGlvbnM6IGJvb2xlYW47XG4gIHNsYWNrV2ViaG9vaz86IHN0cmluZztcbiAgZGlzY29yZFdlYmhvb2s/OiBzdHJpbmc7XG4gIGFsZXJ0T246IEFsZXJ0VHJpZ2dlcltdO1xuICAvKiogSHVtYW4tcmVhZGFibGUgd2FybmluZ3MgYWJvdXQgaW5wdXRzIChyZW1vdmVkLCB1bnN1cHBvcnRlZCB2YWx1ZXMpLiAqL1xuICB3YXJuaW5nczogc3RyaW5nW107XG59XG5cbmV4cG9ydCBpbnRlcmZhY2UgQ2F0ZWdvcnlTdW1tYXJ5IHtcbiAgc2NvcmU6IG51bWJlcjtcbiAgaXNzdWVzOiBudW1iZXI7XG59XG5cbmV4cG9ydCBpbnRlcmZhY2UgQXVkaXRTdW1tYXJ5IHtcbiAgdXJsOiBzdHJpbmc7XG4gIHNjb3JlOiBudW1iZXI7XG4gIGlzc3Vlc0NvdW50OiBudW1iZXI7XG4gIGVycm9yc0NvdW50OiBudW1iZXI7XG4gIHdhcm5pbmdzQ291bnQ6IG51bWJlcjtcbiAgbm90aWNlc0NvdW50OiBudW1iZXI7XG4gIHBhZ2VzQXVkaXRlZDogbnVtYmVyO1xuICBjYXRlZ29yaWVzOiBSZWNvcmQ8c3RyaW5nLCBDYXRlZ29yeVN1bW1hcnk+O1xuICBoZWFsdGhTY29yZXM/OiBQYXJ0aWFsPEhlYWx0aFNjb3JlPjtcbiAgLyoqIFNldCB3aGVuIHRoZSBwYWdlIGl0c2VsZiBjb3VsZG4ndCBiZSBhdWRpdGVkICh1bnJlYWNoYWJsZSAvIDR4eCAvIDV4eCkuICovXG4gIHBhZ2VGYWlsdXJlPzogc3RyaW5nO1xuICAvKiogU2V0IHdoZW4gYSBiYXNlbGluZSB3YXMgYXBwbGllZC4gKi9cbiAgYmFzZWxpbmU/OiB7IGZpbGU6IHN0cmluZzsgYWRkZWQ6IEF1ZGl0SXNzdWVbXTsgZml4ZWQ6IEF1ZGl0SXNzdWVbXTsgdW5jaGFuZ2VkOiBudW1iZXI7IHNjb3JlQmVmb3JlPzogbnVtYmVyIH07XG4gIGlnbm9yZWRDb3VudDogbnVtYmVyO1xuICAvKiogVGhlIGJ1aWxkIGRpcmVjdG9yeSwgd2hlbiBvbmUgd2FzIGF1ZGl0ZWQuICovXG4gIGRpcj86IHN0cmluZztcbn1cblxudHlwZSBHZXRJbnB1dEZuID0gKG5hbWU6IHN0cmluZykgPT4gc3RyaW5nO1xuXG5jb25zdCBpc1RydWUgPSAodmFsdWU6IHN0cmluZykgPT4gdmFsdWUudHJpbSgpLnRvTG93ZXJDYXNlKCkgPT09ICd0cnVlJztcbmNvbnN0IHNwbGl0TGlzdCA9ICh2YWx1ZTogc3RyaW5nKSA9PiB2YWx1ZS5zcGxpdCgnLCcpLm1hcChzID0+IHMudHJpbSgpKS5maWx0ZXIoQm9vbGVhbik7XG5cbi8qKlxuICogUGFyc2VzIGFjdGlvbiBpbnB1dHMgZnJvbSB0aGUgR2l0SHViIEFjdGlvbnMgZW52aXJvbm1lbnRcbiAqL1xuZXhwb3J0IGZ1bmN0aW9uIHBhcnNlSW5wdXRzKGdldElucHV0OiBHZXRJbnB1dEZuKTogQWN0aW9uSW5wdXRzIHtcbiAgY29uc3Qgd2FybmluZ3M6IHN0cmluZ1tdID0gW107XG4gIGNvbnN0IHVybCA9IGdldElucHV0KCd1cmwnKS50cmltKCkgfHwgdW5kZWZpbmVkO1xuICBjb25zdCBkaXIgPSBnZXRJbnB1dCgnZGlyJykudHJpbSgpIHx8IHVuZGVmaW5lZDtcbiAgY29uc3QgYXBpS2V5ID0gZ2V0SW5wdXQoJ2FwaS1rZXknKSB8fCBwcm9jZXNzLmVudi5SQU5LQ0xJX0FQSV9LRVkgfHwgdW5kZWZpbmVkO1xuICBjb25zdCBnaXRodWJUb2tlbiA9IGdldElucHV0KCdnaXRodWItdG9rZW4nKSB8fCB1bmRlZmluZWQ7XG5cbiAgY29uc3QgZmFpbE9uID0gc3BsaXRMaXN0KGdldElucHV0KCdmYWlsLW9uJykpO1xuICAvLyBUaGUgc2l0ZSBkb2NzIGhhdmUgYWx3YXlzIHNhaWQgYGZhaWwtb24tZXJyb3JzYDsgYWN0aW9uLnltbCBzYWlkIGBmYWlsLW9uLWVycm9yYC4gQm90aFxuICAvLyBtZWFuIGBmYWlsLW9uOiBlcnJvcmAuIGBzY29yZS10aHJlc2hvbGQ6IE5gIG1lYW5zIGBmYWlsLW9uOiBzY29yZTxOYC5cbiAgaWYgKGlzVHJ1ZShnZXRJbnB1dCgnZmFpbC1vbi1lcnJvcicpKSB8fCBpc1RydWUoZ2V0SW5wdXQoJ2ZhaWwtb24tZXJyb3JzJykpKSBmYWlsT24ucHVzaCgnZXJyb3InKTtcbiAgY29uc3Qgc2NvcmVUaHJlc2hvbGQgPSBwYXJzZUludChnZXRJbnB1dCgnc2NvcmUtdGhyZXNob2xkJykgfHwgJzAnLCAxMCkgfHwgMDtcbiAgaWYgKHNjb3JlVGhyZXNob2xkID4gMCkgZmFpbE9uLnB1c2goYHNjb3JlPCR7c2NvcmVUaHJlc2hvbGR9YCk7XG5cbiAgY29uc3QgY29tbWVudFJhdyA9IGdldElucHV0KCdjb21tZW50LW9uLXByJykudHJpbSgpLnRvTG93ZXJDYXNlKCk7XG4gIGxldCBjb21tZW50T25QcjogQ29tbWVudE1vZGUgPSAncmVncmVzc2lvbnMnO1xuICBpZiAoY29tbWVudFJhdyA9PT0gJ3RydWUnKSBjb21tZW50T25QciA9ICdhbHdheXMnO1xuICBlbHNlIGlmIChjb21tZW50UmF3ID09PSAnZmFsc2UnKSBjb21tZW50T25QciA9ICduZXZlcic7XG4gIGVsc2UgaWYgKChDT01NRU5UX01PREVTIGFzIHJlYWRvbmx5IHN0cmluZ1tdKS5pbmNsdWRlcyhjb21tZW50UmF3KSkgY29tbWVudE9uUHIgPSBjb21tZW50UmF3IGFzIENvbW1lbnRNb2RlO1xuICBlbHNlIGlmIChjb21tZW50UmF3KSB3YXJuaW5ncy5wdXNoKGBjb21tZW50LW9uLXByIFwiJHtjb21tZW50UmF3fVwiIGlzIG5vdCBzdXBwb3J0ZWQ7IHVzaW5nIFwicmVncmVzc2lvbnNcIiAoc3VwcG9ydGVkOiAke0NPTU1FTlRfTU9ERVMuam9pbignLCAnKX0sIHRydWUsIGZhbHNlKWApO1xuXG4gIGNvbnN0IGFubm90YXRpb25zUmF3ID0gZ2V0SW5wdXQoJ2Fubm90YXRpb25zJykudHJpbSgpLnRvTG93ZXJDYXNlKCk7XG4gIGNvbnN0IGFubm90YXRpb25zID0gYW5ub3RhdGlvbnNSYXcgPT09ICcnID8gdHJ1ZSA6IGFubm90YXRpb25zUmF3ICE9PSAnZmFsc2UnO1xuXG4gIGNvbnN0IGFsZXJ0T246IEFsZXJ0VHJpZ2dlcltdID0gW107XG4gIGZvciAoY29uc3QgdmFsdWUgb2Ygc3BsaXRMaXN0KGdldElucHV0KCdhbGVydC1vbicpIHx8ICdlcnJvcicpKSB7XG4gICAgaWYgKChBTEVSVF9UUklHR0VSUyBhcyByZWFkb25seSBzdHJpbmdbXSkuaW5jbHVkZXModmFsdWUpKSB7XG4gICAgICBpZiAoIWFsZXJ0T24uaW5jbHVkZXModmFsdWUgYXMgQWxlcnRUcmlnZ2VyKSkgYWxlcnRPbi5wdXNoKHZhbHVlIGFzIEFsZXJ0VHJpZ2dlcik7XG4gICAgfSBlbHNlIHtcbiAgICAgIHdhcm5pbmdzLnB1c2goYGFsZXJ0LW9uIFwiJHt2YWx1ZX1cIiBpcyBub3Qgc3VwcG9ydGVkIGFuZCB3YXMgaWdub3JlZCAoc3VwcG9ydGVkOiAke0FMRVJUX1RSSUdHRVJTLmpvaW4oJywgJyl9KWApO1xuICAgIH1cbiAgfVxuXG4gIGNvbnN0IGNyZWF0ZVByID0gZ2V0SW5wdXQoJ2NyZWF0ZS1wcicpLnRyaW0oKS50b0xvd2VyQ2FzZSgpO1xuICBpZiAoY3JlYXRlUHIgPT09ICd0cnVlJyB8fCBjcmVhdGVQciA9PT0gJ2F1dG8nKSB7XG4gICAgd2FybmluZ3MucHVzaChcbiAgICAgICdjcmVhdGUtcHIgd2FzIHJlbW92ZWQ6IGl0IG5ldmVyIG9wZW5lZCBhIFBSLiBGb3IgYXV0by1maXggUFJzLCBydW4gYHJhbmtjbGkgc2V0dXAgLS1naXRodWItYWN0aW9uIC0tc3luY2AgJyArXG4gICAgICAnaW4geW91ciByZXBvIC0gdGhlIHdvcmtmbG93IGl0IHdyaXRlcyBydW5zIGByYW5rY2xpIGZpeGAgYW5kIG9wZW5zIHRoZSBQUi4nLFxuICAgICk7XG4gIH1cbiAgY29uc3QgY2hlY2tzID0gZ2V0SW5wdXQoJ2NoZWNrcycpLnRyaW0oKTtcbiAgaWYgKGNoZWNrcyAmJiBjaGVja3MgIT09ICdhbGwnKSB7XG4gICAgd2FybmluZ3MucHVzaCgnY2hlY2tzIHdhcyByZW1vdmVkOiBpdCBuZXZlciBmaWx0ZXJlZCBhbnl0aGluZy4gRXZlcnkgY2hlY2sgcnVucy4nKTtcbiAgfVxuXG4gIHJldHVybiB7XG4gICAgdXJsLFxuICAgIGRpcixcbiAgICBmYWlsT24sXG4gICAgYmFzZWxpbmU6IGdldElucHV0KCdiYXNlbGluZScpLnRyaW0oKSB8fCB1bmRlZmluZWQsXG4gICAgY29uZmlnOiBnZXRJbnB1dCgnY29uZmlnJykudHJpbSgpIHx8IHVuZGVmaW5lZCxcbiAgICBtYXhQYWdlczogZ2V0SW5wdXQoJ21heC1wYWdlcycpLnRyaW0oKSB8fCB1bmRlZmluZWQsXG4gICAgaGVhZGVyczogZ2V0SW5wdXQoJ2hlYWRlcnMnKS5zcGxpdCgnXFxuJykubWFwKGwgPT4gbC50cmltKCkpLmZpbHRlcihCb29sZWFuKSxcbiAgICByZXBvcnRGaWxlOiBnZXRJbnB1dCgncmVwb3J0LWZpbGUnKS50cmltKCkgfHwgdW5kZWZpbmVkLFxuICAgIGFwaUtleSxcbiAgICBnaXRodWJUb2tlbixcbiAgICBjb21tZW50T25QcixcbiAgICBhbm5vdGF0aW9ucyxcbiAgICBzbGFja1dlYmhvb2s6IGdldElucHV0KCdzbGFjay13ZWJob29rJykgfHwgdW5kZWZpbmVkLFxuICAgIGRpc2NvcmRXZWJob29rOiBnZXRJbnB1dCgnZGlzY29yZC13ZWJob29rJykgfHwgdW5kZWZpbmVkLFxuICAgIGFsZXJ0T24sXG4gICAgd2FybmluZ3MsXG4gIH07XG59XG5cbi8qKiBUaGUgYXVkaXQsIGFzIHRoZSBzdW1tYXJ5LCB0aGUgY29tbWVudCBhbmQgdGhlIG91dHB1dHMgc2VlIGl0LiAqL1xuZXhwb3J0IGZ1bmN0aW9uIHN1bW1hcml6ZSh1cmw6IHN0cmluZywgcmVzdWx0OiBTaXRlQXVkaXRSZXN1bHQsIGlzc3VlczogQXVkaXRJc3N1ZVtdLCBleHRyYXM6IFBpY2s8QXVkaXRTdW1tYXJ5LCAnYmFzZWxpbmUnIHwgJ2lnbm9yZWRDb3VudCcgfCAnZGlyJz4pOiBBdWRpdFN1bW1hcnkge1xuICBjb25zdCBzdW1tYXJ5OiBBdWRpdFN1bW1hcnkgPSB7XG4gICAgdXJsLFxuICAgIHNjb3JlOiByZXN1bHQuc2NvcmUsXG4gICAgaXNzdWVzQ291bnQ6IGlzc3Vlcy5sZW5ndGgsXG4gICAgZXJyb3JzQ291bnQ6IGlzc3Vlcy5maWx0ZXIoaSA9PiBpLnNldmVyaXR5ID09PSAnZXJyb3InIHx8IGkuc2V2ZXJpdHkgPT09ICdjcml0aWNhbCcpLmxlbmd0aCxcbiAgICB3YXJuaW5nc0NvdW50OiBpc3N1ZXMuZmlsdGVyKGkgPT4gaS5zZXZlcml0eSA9PT0gJ3dhcm5pbmcnKS5sZW5ndGgsXG4gICAgbm90aWNlc0NvdW50OiBpc3N1ZXMuZmlsdGVyKGkgPT4gaS5zZXZlcml0eSA9PT0gJ25vdGljZScgfHwgaS5zZXZlcml0eSA9PT0gJ2luZm8nKS5sZW5ndGgsXG4gICAgcGFnZXNBdWRpdGVkOiByZXN1bHQucGFnZXNBdWRpdGVkLFxuICAgIGNhdGVnb3JpZXM6IHt9LFxuICAgIGhlYWx0aFNjb3JlczogcmVzdWx0LnByaW1hcnlSZXBvcnQuaGVhbHRoU2NvcmUsXG4gICAgcGFnZUZhaWx1cmU6IHJlc3VsdC5wYWdlRmFpbHVyZT8udGl0bGUsXG4gICAgLi4uZXh0cmFzLFxuICB9O1xuICBmb3IgKGNvbnN0IGlzc3VlIG9mIGlzc3Vlcykge1xuICAgIHN1bW1hcnkuY2F0ZWdvcmllc1tpc3N1ZS5jYXRlZ29yeV0gPz89IHsgc2NvcmU6IDAsIGlzc3VlczogMCB9O1xuICAgIHN1bW1hcnkuY2F0ZWdvcmllc1tpc3N1ZS5jYXRlZ29yeV0uaXNzdWVzKys7XG4gIH1cbiAgY29uc3QgaHMgPSByZXN1bHQucHJpbWFyeVJlcG9ydC5oZWFsdGhTY29yZTtcbiAgY29uc3QgY2F0ZWdvcnlTY29yZU1hcDogUmVjb3JkPHN0cmluZywga2V5b2YgSGVhbHRoU2NvcmU+ID0ge1xuICAgICdvbi1wYWdlJzogJ29uUGFnZScsXG4gICAgY3Jhd2xhYmlsaXR5OiAnY3Jhd2xhYmlsaXR5JyxcbiAgICBpbmRleGFiaWxpdHk6ICdpbmRleGFiaWxpdHknLFxuICAgIHBlcmZvcm1hbmNlOiAncGVyZm9ybWFuY2UnLFxuICAgIHNlY3VyaXR5OiAnc2VjdXJpdHknLFxuICAgIGNvbnRlbnQ6ICdjb250ZW50JyxcbiAgICBsaW5rczogJ2xpbmtzJyxcbiAgICAnYWktcmVhZGluZXNzJzogJ2FpUmVhZGluZXNzJyxcbiAgICBzb2NpYWw6ICdzb2NpYWwnLFxuICAgICdsb2NhbC1zZW8nOiAnbG9jYWxTZW8nLFxuICAgIGFjY2Vzc2liaWxpdHk6ICdhY2Nlc3NpYmlsaXR5JyxcbiAgfTtcbiAgZm9yIChjb25zdCBbY2F0ZWdvcnksIGtleV0gb2YgT2JqZWN0LmVudHJpZXMoY2F0ZWdvcnlTY29yZU1hcCkpIHtcbiAgICBpZiAoc3VtbWFyeS5jYXRlZ29yaWVzW2NhdGVnb3J5XSAmJiBocykgc3VtbWFyeS5jYXRlZ29yaWVzW2NhdGVnb3J5XS5zY29yZSA9IGhzW2tleV07XG4gIH1cbiAgcmV0dXJuIHN1bW1hcnk7XG59XG5cbi8qKiBXaGV0aGVyIHRoaXMgcnVuIHBvc3RzIChvciB1cGRhdGVzKSB0aGUgUFIgY29tbWVudC4gKi9cbmV4cG9ydCBmdW5jdGlvbiBzaG91bGRDb21tZW50KG1vZGU6IENvbW1lbnRNb2RlLCBzdW1tYXJ5OiBBdWRpdFN1bW1hcnksIGdhdGU6IEdhdGVSZXN1bHQpOiBib29sZWFuIHtcbiAgaWYgKG1vZGUgPT09ICdhbHdheXMnKSByZXR1cm4gdHJ1ZTtcbiAgaWYgKG1vZGUgPT09ICduZXZlcicpIHJldHVybiBmYWxzZTtcbiAgLy8gcmVncmVzc2lvbnM6IHRoZSBnYXRlIGZhaWxlZCwgb3IgdGhlcmUgYXJlIG5ldyBmaW5kaW5ncyBhZ2FpbnN0IHRoZSBiYXNlbGluZVxuICByZXR1cm4gIWdhdGUucGFzc2VkIHx8IChzdW1tYXJ5LmJhc2VsaW5lICE9PSB1bmRlZmluZWQgJiYgc3VtbWFyeS5iYXNlbGluZS5hZGRlZC5sZW5ndGggPiAwKTtcbn1cblxuLyoqXG4gKiBHZXRzIHRoZSBzY29yZSBiYWRnZSBjb2xvciBiYXNlZCBvbiBzY29yZSB2YWx1ZVxuICovXG5mdW5jdGlvbiBnZXRTY29yZUNvbG9yKHNjb3JlOiBudW1iZXIpOiBzdHJpbmcge1xuICBpZiAoc2NvcmUgPj0gOTApIHJldHVybiAnYnJpZ2h0Z3JlZW4nO1xuICBpZiAoc2NvcmUgPj0gNzApIHJldHVybiAnZ3JlZW4nO1xuICBpZiAoc2NvcmUgPj0gNTApIHJldHVybiAneWVsbG93JztcbiAgaWYgKHNjb3JlID49IDMwKSByZXR1cm4gJ29yYW5nZSc7XG4gIHJldHVybiAncmVkJztcbn1cblxuLyoqXG4gKiBGb3JtYXRzIGEgY2F0ZWdvcnkgbmFtZSBmb3IgZGlzcGxheVxuICovXG5mdW5jdGlvbiBmb3JtYXRDYXRlZ29yeU5hbWUoY2F0ZWdvcnk6IHN0cmluZyk6IHN0cmluZyB7XG4gIGNvbnN0IG5hbWVzOiBSZWNvcmQ8c3RyaW5nLCBzdHJpbmc+ID0ge1xuICAgICdvbi1wYWdlJzogJ09uLVBhZ2UnLFxuICAgICdzb2NpYWwtbWV0YSc6ICdTb2NpYWwgTWV0YScsXG4gICAgJ3BlcmZvcm1hbmNlJzogJ1BlcmZvcm1hbmNlJyxcbiAgICAnY3Jhd2xhYmlsaXR5JzogJ0NyYXdsYWJpbGl0eScsXG4gICAgJ2luZGV4YWJpbGl0eSc6ICdJbmRleGFiaWxpdHknLFxuICAgICdzdHJ1Y3R1cmVkLWRhdGEnOiAnU3RydWN0dXJlZCBEYXRhJyxcbiAgICAnc2VjdXJpdHknOiAnU2VjdXJpdHknLFxuICAgICdtb2JpbGUnOiAnTW9iaWxlJyxcbiAgICAnbGlua3MnOiAnTGlua3MnLFxuICAgICdpbWFnZXMnOiAnSW1hZ2VzJyxcbiAgICAnY29udGVudCc6ICdDb250ZW50JyxcbiAgICAnYWktcmVhZGluZXNzJzogJ0FJIFJlYWRpbmVzcycsXG4gICAgJ2xvY2FsLXNlbyc6ICdMb2NhbCBTRU8nLFxuICB9O1xuICByZXR1cm4gbmFtZXNbY2F0ZWdvcnldIHx8IGNhdGVnb3J5LmNoYXJBdCgwKS50b1VwcGVyQ2FzZSgpICsgY2F0ZWdvcnkuc2xpY2UoMSk7XG59XG5cbi8qKiBUZXh0IHNhZmUgaW5zaWRlIHRoZSBjb21tZW50J3MgTWFya2Rvd246IG5vIGNvZGUgc3BhbnMsIGVtcGhhc2lzLCB0YWdzIG9yIHRhYmxlIHBpcGVzLiBVbmRlcnNjb3JlcyBzdGF5OiBldmVyeSBpc3N1ZSBjb2RlIGhhcyB0aGVtLiAqL1xuY29uc3QgcGxhaW4gPSAodGV4dDogc3RyaW5nKSA9PiB0ZXh0LnJlcGxhY2UoL1tgKjw+fF0vZywgJycpO1xuXG4vKiogQSBmaW5kaW5nIGFzIG9uZSBNYXJrZG93biBsaXN0IGxpbmU6IHRoZSBjb2RlLCB0aGUgdGl0bGUsIHRoZSBwYWdlcy4gKi9cbmV4cG9ydCBmdW5jdGlvbiBpc3N1ZUxpbmUoaXNzdWU6IEF1ZGl0SXNzdWUpOiBzdHJpbmcge1xuICBjb25zdCBwYWdlcyA9IGlzc3VlLmFmZmVjdGVkVXJscz8ubGVuZ3RoID8gYCAoJHtpc3N1ZS5hZmZlY3RlZFVybHMubGVuZ3RoID09PSAxID8gcGxhaW4oaXNzdWUuYWZmZWN0ZWRVcmxzWzBdKSA6IGAke2lzc3VlLmFmZmVjdGVkVXJscy5sZW5ndGh9IHBhZ2VzYH0pYCA6ICcnO1xuICByZXR1cm4gYC0gXFxgJHtwbGFpbihpc3N1ZS5jb2RlKX1cXGAgJHtwbGFpbihpc3N1ZS50aXRsZSl9JHtwYWdlc31gO1xufVxuXG4vKipcbiAqIEZvcm1hdHMgdGhlIGF1ZGl0IHN1bW1hcnkgYXMgYSBQUiBjb21tZW50LiBTdGFydHMgd2l0aCBDT01NRU5UX01BUktFUiBzbyB0aGUgbmV4dCBydW4gZmluZHNcbiAqIGFuZCB1cGRhdGVzIGl0LlxuICovXG5leHBvcnQgZnVuY3Rpb24gZm9ybWF0UFJDb21tZW50KHN1bW1hcnk6IEF1ZGl0U3VtbWFyeSwgZ2F0ZT86IEdhdGVSZXN1bHQpOiBzdHJpbmcge1xuICBjb25zdCB7IHVybCwgc2NvcmUsIGlzc3Vlc0NvdW50LCBlcnJvcnNDb3VudCwgd2FybmluZ3NDb3VudCwgY2F0ZWdvcmllcyB9ID0gc3VtbWFyeTtcbiAgY29uc3QgY29sb3IgPSBnZXRTY29yZUNvbG9yKHNjb3JlKTtcbiAgY29uc3QgdGl0bGUgPSBnYXRlICYmICFnYXRlLnBhc3NlZCA/ICdTRU8gY2hlY2sgZmFpbGVkJyA6IHN1bW1hcnkuYmFzZWxpbmUgJiYgc3VtbWFyeS5iYXNlbGluZS5hZGRlZC5sZW5ndGggPiAwID8gJ1NFTyBjaGVjazogbmV3IGZpbmRpbmdzJyA6ICdTRU8gY2hlY2sgcGFzc2VkJztcblxuICBsZXQgY29tbWVudCA9IGAke0NPTU1FTlRfTUFSS0VSfVxuIyMgJHt0aXRsZX1cblxuIVtTRU8gU2NvcmVdKGh0dHBzOi8vaW1nLnNoaWVsZHMuaW8vYmFkZ2UvU0VPJTIwU2NvcmUtJHtzY29yZX0lMkYxMDAtJHtjb2xvcn0/c3R5bGU9Zm9yLXRoZS1iYWRnZSlcblxuKipVUkw6KiogXFxgJHt1cmwucmVwbGFjZSgvYC9nLCAnJyl9XFxgJHtzdW1tYXJ5LmRpciA/IGAgKGJ1aWx0IGluIFxcYCR7c3VtbWFyeS5kaXIucmVwbGFjZSgvYC9nLCAnJyl9XFxgKWAgOiAnJ31cblxuYDtcblxuICBpZiAoZ2F0ZSAmJiAhZ2F0ZS5wYXNzZWQpIHtcbiAgICBjb21tZW50ICs9IGA+IFshQ0FVVElPTl1cbj4gJHtnYXRlLmZhaWx1cmVzLm1hcChwbGFpbikuam9pbignOyAnKX1cblxuYDtcbiAgfVxuXG4gIGlmIChzdW1tYXJ5LmJhc2VsaW5lKSB7XG4gICAgY29uc3QgYiA9IHN1bW1hcnkuYmFzZWxpbmU7XG4gICAgY29uc3QgZGVsdGEgPSBiLnNjb3JlQmVmb3JlICE9PSB1bmRlZmluZWQgPyBgIFNjb3JlICR7Yi5zY29yZUJlZm9yZX0g4oaSICR7c2NvcmV9LmAgOiAnJztcbiAgICBjb21tZW50ICs9IGAqKlNpbmNlIFxcYCR7cGxhaW4oYi5maWxlKX1cXGA6KiogJHtiLmFkZGVkLmxlbmd0aH0gbmV3LCAke2IuZml4ZWQubGVuZ3RofSBmaXhlZCwgJHtiLnVuY2hhbmdlZH0gdW5jaGFuZ2VkLiR7ZGVsdGF9XFxuXFxuYDtcbiAgICBpZiAoYi5hZGRlZC5sZW5ndGggPiAwKSBjb21tZW50ICs9IGAjIyMgTmV3IGZpbmRpbmdzXFxuXFxuJHtiLmFkZGVkLnNsaWNlKDAsIDIwKS5tYXAoaXNzdWVMaW5lKS5qb2luKCdcXG4nKX0ke2IuYWRkZWQubGVuZ3RoID4gMjAgPyBgXFxuLSDigKYgYW5kICR7Yi5hZGRlZC5sZW5ndGggLSAyMH0gbW9yZWAgOiAnJ31cXG5cXG5gO1xuICAgIGlmIChiLmZpeGVkLmxlbmd0aCA+IDApIGNvbW1lbnQgKz0gYCMjIyBGaXhlZFxcblxcbiR7Yi5maXhlZC5zbGljZSgwLCAxMCkubWFwKGlzc3VlTGluZSkuam9pbignXFxuJyl9JHtiLmZpeGVkLmxlbmd0aCA+IDEwID8gYFxcbi0g4oCmIGFuZCAke2IuZml4ZWQubGVuZ3RoIC0gMTB9IG1vcmVgIDogJyd9XFxuXFxuYDtcbiAgfVxuXG4gIGNvbW1lbnQgKz0gYCMjIyBTdW1tYXJ5XG5cbnwgTWV0cmljIHwgVmFsdWUgfFxufC0tLS0tLS0tfC0tLS0tLS18XG58IFNjb3JlIHwgKioke3Njb3JlfS8xMDAqKiB8XG58IFBhZ2VzIGF1ZGl0ZWQgfCAke3N1bW1hcnkucGFnZXNBdWRpdGVkfSB8XG58IFRvdGFsIElzc3VlcyB8ICR7aXNzdWVzQ291bnR9IGlzc3VlcyR7c3VtbWFyeS5pZ25vcmVkQ291bnQgPyBgICgke3N1bW1hcnkuaWdub3JlZENvdW50fSBpZ25vcmVkIGJ5IHJhbmtjbGkuY29uZmlnLmpzb24pYCA6ICcnfSB8XG58IEVycm9ycyB8ICR7ZXJyb3JzQ291bnR9IGVycm9ycyB8XG58IFdhcm5pbmdzIHwgJHt3YXJuaW5nc0NvdW50fSB3YXJuaW5ncyB8XG5cbmA7XG5cbiAgLy8gQ2F0ZWdvcnkgYnJlYWtkb3duXG4gIGNvbnN0IGNhdGVnb3J5RW50cmllcyA9IE9iamVjdC5lbnRyaWVzKGNhdGVnb3JpZXMpO1xuICBpZiAoY2F0ZWdvcnlFbnRyaWVzLmxlbmd0aCA+IDApIHtcbiAgICBjb21tZW50ICs9IGAjIyMgQ2F0ZWdvcnkgQnJlYWtkb3duXG5cbnwgQ2F0ZWdvcnkgfCBTY29yZSB8IElzc3VlcyB8XG58LS0tLS0tLS0tLXwtLS0tLS0tfC0tLS0tLS0tfFxuYDtcbiAgICBmb3IgKGNvbnN0IFtjYXRlZ29yeSwgZGF0YV0gb2YgY2F0ZWdvcnlFbnRyaWVzKSB7XG4gICAgICBjb25zdCBlbW9qaSA9IGRhdGEuc2NvcmUgPj0gNzAgPyAnOndoaXRlX2NoZWNrX21hcms6JyA6IGRhdGEuc2NvcmUgPj0gNTAgPyAnOndhcm5pbmc6JyA6ICc6eDonO1xuICAgICAgY29tbWVudCArPSBgfCAke2Vtb2ppfSAke2Zvcm1hdENhdGVnb3J5TmFtZShjYXRlZ29yeSl9IHwgJHtkYXRhLnNjb3JlfS8xMDAgfCAke2RhdGEuaXNzdWVzfSB8XFxuYDtcbiAgICB9XG4gICAgY29tbWVudCArPSAnXFxuJztcbiAgfVxuXG4gIC8vIEZvb3RlclxuICBjb21tZW50ICs9IGAtLS1cbjpyb2JvdDogUG93ZXJlZCBieSBbUmFua0NMSV0oaHR0cHM6Ly9yYW5rY2xpLmRldilgO1xuXG4gIHJldHVybiBjb21tZW50O1xufVxuIl19
+//# sourceMappingURL=data:application/json;base64,eyJ2ZXJzaW9uIjozLCJmaWxlIjoiIiwic291cmNlUm9vdCI6IiIsInNvdXJjZXMiOlsiZmlsZTovLy9ob21lL2JzYi9Db2RlL3Byb2R1Y3RzL3JhbmtjbGktdjA2Ni9wYWNrYWdlcy9naXRodWItYWN0aW9uL3NyYy9hY3Rpb24udHMiXSwibmFtZXMiOltdLCJtYXBwaW5ncyI6IkFBYUEsTUFBTSxjQUFjLEdBQTRCLENBQUMsT0FBTyxFQUFFLFNBQVMsQ0FBQyxDQUFDO0FBR3JFLE1BQU0sYUFBYSxHQUEyQixDQUFDLGFBQWEsRUFBRSxRQUFRLEVBQUUsT0FBTyxDQUFDLENBQUM7QUFFakY7Ozs7R0FJRztBQUNILE1BQU0sQ0FBQyxNQUFNLGNBQWMsR0FBRyxDQUFDLFdBQVcsRUFBRSxxQkFBcUIsRUFBRSxvQkFBb0IsRUFBRSxnQkFBZ0IsRUFBRSxRQUFRLENBQVUsQ0FBQztBQUU5SCwrR0FBK0c7QUFDL0csTUFBTSxDQUFDLE1BQU0sY0FBYyxHQUFHLHdCQUF3QixDQUFDO0FBa0R2RCxNQUFNLE1BQU0sR0FBRyxDQUFDLEtBQWEsRUFBRSxFQUFFLENBQUMsS0FBSyxDQUFDLElBQUksRUFBRSxDQUFDLFdBQVcsRUFBRSxLQUFLLE1BQU0sQ0FBQztBQUN4RSxNQUFNLFNBQVMsR0FBRyxDQUFDLEtBQWEsRUFBRSxFQUFFLENBQUMsS0FBSyxDQUFDLEtBQUssQ0FBQyxHQUFHLENBQUMsQ0FBQyxHQUFHLENBQUMsQ0FBQyxDQUFDLEVBQUUsQ0FBQyxDQUFDLENBQUMsSUFBSSxFQUFFLENBQUMsQ0FBQyxNQUFNLENBQUMsT0FBTyxDQUFDLENBQUM7QUFFekY7O0dBRUc7QUFDSCxNQUFNLFVBQVUsV0FBVyxDQUFDLFFBQW9CO0lBQzlDLE1BQU0sUUFBUSxHQUFhLEVBQUUsQ0FBQztJQUM5QixNQUFNLEdBQUcsR0FBRyxRQUFRLENBQUMsS0FBSyxDQUFDLENBQUMsSUFBSSxFQUFFLElBQUksU0FBUyxDQUFDO0lBQ2hELE1BQU0sR0FBRyxHQUFHLFFBQVEsQ0FBQyxLQUFLLENBQUMsQ0FBQyxJQUFJLEVBQUUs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Q0EsQ0FBQztJQUVELFNBQVM7SUFDVCxPQUFPLElBQUk7a0RBQ3FDLENBQUM7SUFFakQsT0FBTyxPQUFPLENBQUM7QUFDakIsQ0FBQyIsInNvdXJjZXNDb250ZW50IjpbIi8qKlxuICogR2l0SHViIEFjdGlvbiBsb2dpYzogaW5wdXRzLCB0aGUgc3VtbWFyeSwgdGhlIFBSIGNvbW1lbnQuIFB1cmUgZnVuY3Rpb25zIC0gcnVuLnRzIGRvZXMgdGhlXG4gKiBJL08sIGFuZCB0aGUgZ2F0ZSBpdHNlbGYgaXMgdGhlIGVuZ2luZSdzIChgZXZhbHVhdGVHYXRlYCksIHRoZSBzYW1lIG9uZSBgcmFua2NsaSBhdWRpdGBcbiAqIGFwcGxpZXMuXG4gKi9cbmltcG9ydCB0eXBlIHsgQXVkaXRJc3N1ZSwgR2F0ZVJlc3VsdCwgSGVhbHRoU2NvcmUsIFNpdGVBdWRpdFJlc3VsdCB9IGZyb20gJ0ByYW5rY2xpL2FnZW50LXJ1bnRpbWUnO1xuXG4vKipcbiAqIEFsZXJ0IHRyaWdnZXJzIHRoZSBhY3Rpb24gaW1wbGVtZW50czpcbiAqIC0gZXJyb3I6IHRoZSBhdWRpdCBmb3VuZCBhdCBsZWFzdCBvbmUgZXJyb3Itc2V2ZXJpdHkgaXNzdWVcbiAqIC0gZmFpbHVyZTogdGhlIGFjdGlvbiBmYWlsZWQgKGdhdGUgdHJpcHBlZCwgb3IgdGhlIHNpdGUgY291bGRuJ3QgYmUgYXVkaXRlZClcbiAqL1xuZXhwb3J0IHR5cGUgQWxlcnRUcmlnZ2VyID0gJ2Vycm9yJyB8ICdmYWlsdXJlJztcbmNvbnN0IEFMRVJUX1RSSUdHRVJTOiByZWFkb25seSBBbGVydFRyaWdnZXJbXSA9IFsnZXJyb3InLCAnZmFpbHVyZSddO1xuXG5leHBvcnQgdHlwZSBDb21tZW50TW9kZSA9ICdyZWdyZXNzaW9ucycgfCAnYWx3YXlzJyB8ICduZXZlcic7XG5jb25zdCBDT01NRU5UX01PREVTOiByZWFkb25seSBDb21tZW50TW9kZVtdID0gWydyZWdyZXNzaW9ucycsICdhbHdheXMnLCAnbmV2ZXInXTtcblxuLyoqXG4gKiBJbnB1dHMgdGhlIGFjdGlvbiB1c2VkIHRvIGRlY2xhcmUgYnV0IG5ldmVyIGltcGxlbWVudGVkLiBTdGlsbCBkZWNsYXJlZFxuICogaW4gYWN0aW9uLnltbCAod2l0aCBhIGRlcHJlY2F0aW9uTWVzc2FnZSkgc28gYW4gZXhpc3Rpbmcgd29ya2Zsb3cgZ2V0cyBhXG4gKiB3YXJuaW5nIGluc3RlYWQgb2YgYW4gXCJVbmV4cGVjdGVkIGlucHV0XCIgZXJyb3IuXG4gKi9cbmV4cG9ydCBjb25zdCBSRU1PVkVEX0lOUFVUUyA9IFsnY3JlYXRlLXByJywgJ3ByLXRocmVzaG9sZC1lcnJvcnMnLCAncHItdGhyZXNob2xkLXNjb3JlJywgJ3ByLWJhc2UtYnJhbmNoJywgJ2NoZWNrcyddIGFzIGNvbnN0O1xuXG4vKiogVGhlIG1hcmtlciB0aGF0IGlkZW50aWZpZXMgdGhlIGFjdGlvbidzIFBSIGNvbW1lbnQsIHNvIGEgbGF0ZXIgcnVuIHVwZGF0ZXMgaXQgaW5zdGVhZCBvZiBhZGRpbmcgYW5vdGhlci4gKi9cbmV4cG9ydCBjb25zdCBDT01NRU5UX01BUktFUiA9ICc8IS0tIHJhbmtjbGktYXVkaXQgLS0+JztcblxuZXhwb3J0IGludGVyZmFjZSBBY3Rpb25JbnB1dHMge1xuICB1cmw/OiBzdHJpbmc7XG4gIGRpcj86IHN0cmluZztcbiAgLyoqIEdhdGUgcnVsZXMgaW4gdGhlIGAtLWZhaWwtb25gIHN5bnRheDsgdGhlIGxlZ2FjeSBpbnB1dHMgYXJlIGZvbGRlZCBpbi4gKi9cbiAgZmFpbE9uOiBzdHJpbmdbXTtcbiAgYmFzZWxpbmU/OiBzdHJpbmc7XG4gIGNvbmZpZz86IHN0cmluZztcbiAgbWF4UGFnZXM/OiBzdHJpbmc7XG4gIC8qKiBcIk5hbWU6IHZhbHVlXCIgbGluZXMuICovXG4gIGhlYWRlcnM6IHN0cmluZ1tdO1xuICByZXBvcnRGaWxlPzogc3RyaW5nO1xuICBhcGlLZXk/OiBzdHJpbmc7XG4gIGdpdGh1YlRva2VuPzogc3RyaW5nO1xuICBjb21tZW50T25QcjogQ29tbWVudE1vZGU7XG4gIGFubm90YXRpb25zOiBib29sZWFuO1xuICBzbGFja1dlYmhvb2s/OiBzdHJpbmc7XG4gIGRpc2NvcmRXZWJob29rPzogc3RyaW5nO1xuICBhbGVydE9uOiBBbGVydFRyaWdnZXJbXTtcbiAgLyoqIEh1bWFuLXJlYWRhYmxlIHdhcm5pbmdzIGFib3V0IGlucHV0cyAocmVtb3ZlZCwgdW5zdXBwb3J0ZWQgdmFsdWVzKS4gKi9cbiAgd2FybmluZ3M6IHN0cmluZ1tdO1xufVxuXG5leHBvcnQgaW50ZXJmYWNlIENhdGVnb3J5U3VtbWFyeSB7XG4gIHNjb3JlOiBudW1iZXI7XG4gIGlzc3VlczogbnVtYmVyO1xufVxuXG5leHBvcnQgaW50ZXJmYWNlIEF1ZGl0U3VtbWFyeSB7XG4gIHVybDogc3RyaW5nO1xuICBzY29yZTogbnVtYmVyO1xuICBpc3N1ZXNDb3VudDogbnVtYmVyO1xuICBlcnJvcnNDb3VudDogbnVtYmVyO1xuICB3YXJuaW5nc0NvdW50OiBudW1iZXI7XG4gIG5vdGljZXNDb3VudDogbnVtYmVyO1xuICBwYWdlc0F1ZGl0ZWQ6IG51bWJlcjtcbiAgY2F0ZWdvcmllczogUmVjb3JkPHN0cmluZywgQ2F0ZWdvcnlTdW1tYXJ5PjtcbiAgaGVhbHRoU2NvcmVzPzogUGFydGlhbDxIZWFsdGhTY29yZT47XG4gIC8qKiBTZXQgd2hlbiB0aGUgcGFnZSBpdHNlbGYgY291bGRuJ3QgYmUgYXVkaXRlZCAodW5yZWFjaGFibGUgLyA0eHggLyA1eHgpLiAqL1xuICBwYWdlRmFpbHVyZT86IHN0cmluZztcbiAgLyoqIFNldCB3aGVuIGEgYmFzZWxpbmUgd2FzIGFwcGxpZWQuICovXG4gIGJhc2VsaW5lPzogeyBmaWxlOiBzdHJpbmc7IGFkZGVkOiBBdWRpdElzc3VlW107IGZpeGVkOiBBdWRpdElzc3VlW107IHVuY2hhbmdlZDogbnVtYmVyOyBzY29yZUJlZm9yZT86IG51bWJlciB9O1xuICBpZ25vcmVkQ291bnQ6IG51bWJlcjtcbiAgLyoqIFRoZSBidWlsZCBkaXJlY3RvcnksIHdoZW4gb25lIHdhcyBhdWRpdGVkLiAqL1xuICBkaXI/OiBzdHJpbmc7XG59XG5cbnR5cGUgR2V0SW5wdXRGbiA9IChuYW1lOiBzdHJpbmcpID0+IHN0cmluZztcblxuY29uc3QgaXNUcnVlID0gKHZhbHVlOiBzdHJpbmcpID0+IHZhbHVlLnRyaW0oKS50b0xvd2VyQ2FzZSgpID09PSAndHJ1ZSc7XG5jb25zdCBzcGxpdExpc3QgPSAodmFsdWU6IHN0cmluZykgPT4gdmFsdWUuc3BsaXQoJywnKS5tYXAocyA9PiBzLnRyaW0oKSkuZmlsdGVyKEJvb2xlYW4pO1xuXG4vKipcbiAqIFBhcnNlcyBhY3Rpb24gaW5wdXRzIGZyb20gdGhlIEdpdEh1YiBBY3Rpb25zIGVudmlyb25tZW50XG4gKi9cbmV4cG9ydCBmdW5jdGlvbiBwYXJzZUlucHV0cyhnZXRJbnB1dDogR2V0SW5wdXRGbik6IEFjdGlvbklucHV0cyB7XG4gIGNvbnN0IHdhcm5pbmdzOiBzdHJpbmdbXSA9IFtdO1xuICBjb25zdCB1cmwgPSBnZXRJbnB1dCgndXJsJykudHJpbSgpIHx8IHVuZGVmaW5lZDtcbiAgY29uc3QgZGlyID0gZ2V0SW5wdXQoJ2RpcicpLnRyaW0oKSB8fCB1bmRlZmluZWQ7XG4gIGNvbnN0IGFwaUtleSA9IGdldElucHV0KCdhcGkta2V5JykgfHwgcHJvY2Vzcy5lbnYuUkFOS0NMSV9BUElfS0VZIHx8IHVuZGVmaW5lZDtcbiAgY29uc3QgZ2l0aHViVG9rZW4gPSBnZXRJbnB1dCgnZ2l0aHViLXRva2VuJykgfHwgdW5kZWZpbmVkO1xuXG4gIGNvbnN0IGZhaWxPbiA9IHNwbGl0TGlzdChnZXRJbnB1dCgnZmFpbC1vbicpKTtcbiAgLy8gVGhlIHNpdGUgZG9jcyBoYXZlIGFsd2F5cyBzYWlkIGBmYWlsLW9uLWVycm9yc2A7IGFjdGlvbi55bWwgc2FpZCBgZmFpbC1vbi1lcnJvcmAuIEJvdGhcbiAgLy8gbWVhbiBgZmFpbC1vbjogZXJyb3JgLiBgc2NvcmUtdGhyZXNob2xkOiBOYCBtZWFucyBgZmFpbC1vbjogc2NvcmU8TmAuXG4gIGlmIChpc1RydWUoZ2V0SW5wdXQoJ2ZhaWwtb24tZXJyb3InKSkgfHwgaXNUcnVlKGdldElucHV0KCdmYWlsLW9uLWVycm9ycycpKSkgZmFpbE9uLnB1c2goJ2Vycm9yJyk7XG4gIGNvbnN0IHNjb3JlVGhyZXNob2xkID0gcGFyc2VJbnQoZ2V0SW5wdXQoJ3Njb3JlLXRocmVzaG9sZCcpIHx8ICcwJywgMTApIHx8IDA7XG4gIGlmIChzY29yZVRocmVzaG9sZCA+IDApIGZhaWxPbi5wdXNoKGBzY29yZTwke3Njb3JlVGhyZXNob2xkfWApO1xuXG4gIGNvbnN0IGNvbW1lbnRSYXcgPSBnZXRJbnB1dCgnY29tbWVudC1vbi1wcicpLnRyaW0oKS50b0xvd2VyQ2FzZSgpO1xuICBsZXQgY29tbWVudE9uUHI6IENvbW1lbnRNb2RlID0gJ3JlZ3Jlc3Npb25zJztcbiAgaWYgKGNvbW1lbnRSYXcgPT09ICd0cnVlJykgY29tbWVudE9uUHIgPSAnYWx3YXlzJztcbiAgZWxzZSBpZiAoY29tbWVudFJhdyA9PT0gJ2ZhbHNlJykgY29tbWVudE9uUHIgPSAnbmV2ZXInO1xuICBlbHNlIGlmICgoQ09NTUVOVF9NT0RFUyBhcyByZWFkb25seSBzdHJpbmdbXSkuaW5jbHVkZXMoY29tbWVudFJhdykpIGNvbW1lbnRPblByID0gY29tbWVudFJhdyBhcyBDb21tZW50TW9kZTtcbiAgZWxzZSBpZiAoY29tbWVudFJhdykgd2FybmluZ3MucHVzaChgY29tbWVudC1vbi1wciBcIiR7Y29tbWVudFJhd31cIiBpcyBub3Qgc3VwcG9ydGVkOyB1c2luZyBcInJlZ3Jlc3Npb25zXCIgKHN1cHBvcnRlZDogJHtDT01NRU5UX01PREVTLmpvaW4oJywgJyl9LCB0cnVlLCBmYWxzZSlgKTtcblxuICBjb25zdCBhbm5vdGF0aW9uc1JhdyA9IGdldElucHV0KCdhbm5vdGF0aW9ucycpLnRyaW0oKS50b0xvd2VyQ2FzZSgpO1xuICBjb25zdCBhbm5vdGF0aW9ucyA9IGFubm90YXRpb25zUmF3ID09PSAnJyA/IHRydWUgOiBhbm5vdGF0aW9uc1JhdyAhPT0gJ2ZhbHNlJztcblxuICBjb25zdCBhbGVydE9uOiBBbGVydFRyaWdnZXJbXSA9IFtdO1xuICBmb3IgKGNvbnN0IHZhbHVlIG9mIHNwbGl0TGlzdChnZXRJbnB1dCgnYWxlcnQtb24nKSB8fCAnZXJyb3InKSkge1xuICAgIGlmICgoQUxFUlRfVFJJR0dFUlMgYXMgcmVhZG9ubHkgc3RyaW5nW10pLmluY2x1ZGVzKHZhbHVlKSkge1xuICAgICAgaWYgKCFhbGVydE9uLmluY2x1ZGVzKHZhbHVlIGFzIEFsZXJ0VHJpZ2dlcikpIGFsZXJ0T24ucHVzaCh2YWx1ZSBhcyBBbGVydFRyaWdnZXIpO1xuICAgIH0gZWxzZSB7XG4gICAgICB3YXJuaW5ncy5wdXNoKGBhbGVydC1vbiBcIiR7dmFsdWV9XCIgaXMgbm90IHN1cHBvcnRlZCBhbmQgd2FzIGlnbm9yZWQgKHN1cHBvcnRlZDogJHtBTEVSVF9UUklHR0VSUy5qb2luKCcsICcpfSlgKTtcbiAgICB9XG4gIH1cblxuICBjb25zdCBjcmVhdGVQciA9IGdldElucHV0KCdjcmVhdGUtcHInKS50cmltKCkudG9Mb3dlckNhc2UoKTtcbiAgaWYgKGNyZWF0ZVByID09PSAndHJ1ZScgfHwgY3JlYXRlUHIgPT09ICdhdXRvJykge1xuICAgIHdhcm5pbmdzLnB1c2goXG4gICAgICAnY3JlYXRlLXByIHdhcyByZW1vdmVkOiBpdCBuZXZlciBvcGVuZWQgYSBQUi4gRm9yIGF1dG8tZml4IFBScywgcnVuIGByYW5rY2xpIHNldHVwIC0tZ2l0aHViLWFjdGlvbiAtLXN5bmNgICcgK1xuICAgICAgJ2luIHlvdXIgcmVwbyAtIHRoZSB3b3JrZmxvdyBpdCB3cml0ZXMgcnVucyBgcmFua2NsaSBmaXhgIGFuZCBvcGVucyB0aGUgUFIuJyxcbiAgICApO1xuICB9XG4gIGNvbnN0IGNoZWNrcyA9IGdldElucHV0KCdjaGVja3MnKS50cmltKCk7XG4gIGlmIChjaGVja3MgJiYgY2hlY2tzICE9PSAnYWxsJykge1xuICAgIHdhcm5pbmdzLnB1c2goJ2NoZWNrcyB3YXMgcmVtb3ZlZDogaXQgbmV2ZXIgZmlsdGVyZWQgYW55dGhpbmcuIEV2ZXJ5IGNoZWNrIHJ1bnMuJyk7XG4gIH1cblxuICByZXR1cm4ge1xuICAgIHVybCxcbiAgICBkaXIsXG4gICAgZmFpbE9uLFxuICAgIGJhc2VsaW5lOiBnZXRJbnB1dCgnYmFzZWxpbmUnKS50cmltKCkgfHwgdW5kZWZpbmVkLFxuICAgIGNvbmZpZzogZ2V0SW5wdXQoJ2NvbmZpZycpLnRyaW0oKSB8fCB1bmRlZmluZWQsXG4gICAgbWF4UGFnZXM6IGdldElucHV0KCdtYXgtcGFnZXMnKS50cmltKCkgfHwgdW5kZWZpbmVkLFxuICAgIGhlYWRlcnM6IGdldElucHV0KCdoZWFkZXJzJykuc3BsaXQoJ1xcbicpLm1hcChsID0+IGwudHJpbSgpKS5maWx0ZXIoQm9vbGVhbiksXG4gICAgcmVwb3J0RmlsZTogZ2V0SW5wdXQoJ3JlcG9ydC1maWxlJykudHJpbSgpIHx8IHVuZGVmaW5lZCxcbiAgICBhcGlLZXksXG4gICAgZ2l0aHViVG9rZW4sXG4gICAgY29tbWVudE9uUHIsXG4gICAgYW5ub3RhdGlvbnMsXG4gICAgc2xhY2tXZWJob29rOiBnZXRJbnB1dCgnc2xhY2std2ViaG9vaycpIHx8IHVuZGVmaW5lZCxcbiAgICBkaXNjb3JkV2ViaG9vazogZ2V0SW5wdXQoJ2Rpc2NvcmQtd2ViaG9vaycpIHx8IHVuZGVmaW5lZCxcbiAgICBhbGVydE9uLFxuICAgIHdhcm5pbmdzLFxuICB9O1xufVxuXG4vKiogVGhlIGF1ZGl0LCBhcyB0aGUgc3VtbWFyeSwgdGhlIGNvbW1lbnQgYW5kIHRoZSBvdXRwdXRzIHNlZSBpdC4gKi9cbmV4cG9ydCBmdW5jdGlvbiBzdW1tYXJpemUodXJsOiBzdHJpbmcsIHJlc3VsdDogU2l0ZUF1ZGl0UmVzdWx0LCBpc3N1ZXM6IEF1ZGl0SXNzdWVbXSwgZXh0cmFzOiBQaWNrPEF1ZGl0U3VtbWFyeSwgJ2Jhc2VsaW5lJyB8ICdpZ25vcmVkQ291bnQnIHwgJ2Rpcic+KTogQXVkaXRTdW1tYXJ5IHtcbiAgY29uc3Qgc3VtbWFyeTogQXVkaXRTdW1tYXJ5ID0ge1xuICAgIHVybCxcbiAgICBzY29yZTogcmVzdWx0LnNjb3JlLFxuICAgIGlzc3Vlc0NvdW50OiBpc3N1ZXMubGVuZ3RoLFxuICAgIGVycm9yc0NvdW50OiBpc3N1ZXMuZmlsdGVyKGkgPT4gaS5zZXZlcml0eSA9PT0gJ2Vycm9yJyB8fCBpLnNldmVyaXR5ID09PSAnY3JpdGljYWwnKS5sZW5ndGgsXG4gICAgd2FybmluZ3NDb3VudDogaXNzdWVzLmZpbHRlcihpID0+IGkuc2V2ZXJpdHkgPT09ICd3YXJuaW5nJykubGVuZ3RoLFxuICAgIG5vdGljZXNDb3VudDogaXNzdWVzLmZpbHRlcihpID0+IGkuc2V2ZXJpdHkgPT09ICdub3RpY2UnIHx8IGkuc2V2ZXJpdHkgPT09ICdpbmZvJykubGVuZ3RoLFxuICAgIHBhZ2VzQXVkaXRlZDogcmVzdWx0LnBhZ2VzQXVkaXRlZCxcbiAgICBjYXRlZ29yaWVzOiB7fSxcbiAgICBoZWFsdGhTY29yZXM6IHJlc3VsdC5wcmltYXJ5UmVwb3J0LmhlYWx0aFNjb3JlLFxuICAgIHBhZ2VGYWlsdXJlOiByZXN1bHQucGFnZUZhaWx1cmU/LnRpdGxlLFxuICAgIC4uLmV4dHJhcyxcbiAgfTtcbiAgZm9yIChjb25zdCBpc3N1ZSBvZiBpc3N1ZXMpIHtcbiAgICBzdW1tYXJ5LmNhdGVnb3JpZXNbaXNzdWUuY2F0ZWdvcnldID8/PSB7IHNjb3JlOiAwLCBpc3N1ZXM6IDAgfTtcbiAgICBzdW1tYXJ5LmNhdGVnb3JpZXNbaXNzdWUuY2F0ZWdvcnldLmlzc3VlcysrO1xuICB9XG4gIGNvbnN0IGhzID0gcmVzdWx0LnByaW1hcnlSZXBvcnQuaGVhbHRoU2NvcmU7XG4gIGNvbnN0IGNhdGVnb3J5U2NvcmVNYXA6IFJlY29yZDxzdHJpbmcsIGtleW9mIEhlYWx0aFNjb3JlPiA9IHtcbiAgICAnb24tcGFnZSc6ICdvblBhZ2UnLFxuICAgIGNyYXdsYWJpbGl0eTogJ2NyYXdsYWJpbGl0eScsXG4gICAgaW5kZXhhYmlsaXR5OiAnaW5kZXhhYmlsaXR5JyxcbiAgICBwZXJmb3JtYW5jZTogJ3BlcmZvcm1hbmNlJyxcbiAgICBzZWN1cml0eTogJ3NlY3VyaXR5JyxcbiAgICBjb250ZW50OiAnY29udGVudCcsXG4gICAgbGlua3M6ICdsaW5rcycsXG4gICAgJ2FpLXJlYWRpbmVzcyc6ICdhaVJlYWRpbmVzcycsXG4gICAgc29jaWFsOiAnc29jaWFsJyxcbiAgICAnbG9jYWwtc2VvJzogJ2xvY2FsU2VvJyxcbiAgICBhY2Nlc3NpYmlsaXR5OiAnYWNjZXNzaWJpbGl0eScsXG4gIH07XG4gIGZvciAoY29uc3QgW2NhdGVnb3J5LCBrZXldIG9mIE9iamVjdC5lbnRyaWVzKGNhdGVnb3J5U2NvcmVNYXApKSB7XG4gICAgaWYgKHN1bW1hcnkuY2F0ZWdvcmllc1tjYXRlZ29yeV0gJiYgaHMpIHN1bW1hcnkuY2F0ZWdvcmllc1tjYXRlZ29yeV0uc2NvcmUgPSBoc1trZXldO1xuICB9XG4gIHJldHVybiBzdW1tYXJ5O1xufVxuXG4vKiogV2hldGhlciB0aGlzIHJ1biBwb3N0cyAob3IgdXBkYXRlcykgdGhlIFBSIGNvbW1lbnQuICovXG5leHBvcnQgZnVuY3Rpb24gc2hvdWxkQ29tbWVudChtb2RlOiBDb21tZW50TW9kZSwgc3VtbWFyeTogQXVkaXRTdW1tYXJ5LCBnYXRlOiBHYXRlUmVzdWx0KTogYm9vbGVhbiB7XG4gIGlmIChtb2RlID09PSAnYWx3YXlzJykgcmV0dXJuIHRydWU7XG4gIGlmIChtb2RlID09PSAnbmV2ZXInKSByZXR1cm4gZmFsc2U7XG4gIC8vIHJlZ3Jlc3Npb25zOiB0aGUgZ2F0ZSBmYWlsZWQsIG9yIHRoZXJlIGFyZSBuZXcgZmluZGluZ3MgYWdhaW5zdCB0aGUgYmFzZWxpbmVcbiAgcmV0dXJuICFnYXRlLnBhc3NlZCB8fCAoc3VtbWFyeS5iYXNlbGluZSAhPT0gdW5kZWZpbmVkICYmIHN1bW1hcnkuYmFzZWxpbmUuYWRkZWQubGVuZ3RoID4gMCk7XG59XG5cbi8qKlxuICogR2V0cyB0aGUgc2NvcmUgYmFkZ2UgY29sb3IgYmFzZWQgb24gc2NvcmUgdmFsdWVcbiAqL1xuZnVuY3Rpb24gZ2V0U2NvcmVDb2xvcihzY29yZTogbnVtYmVyKTogc3RyaW5nIHtcbiAgaWYgKHNjb3JlID49IDkwKSByZXR1cm4gJ2JyaWdodGdyZWVuJztcbiAgaWYgKHNjb3JlID49IDcwKSByZXR1cm4gJ2dyZWVuJztcbiAgaWYgKHNjb3JlID49IDUwKSByZXR1cm4gJ3llbGxvdyc7XG4gIGlmIChzY29yZSA+PSAzMCkgcmV0dXJuICdvcmFuZ2UnO1xuICByZXR1cm4gJ3JlZCc7XG59XG5cbi8qKlxuICogRm9ybWF0cyBhIGNhdGVnb3J5IG5hbWUgZm9yIGRpc3BsYXlcbiAqL1xuZnVuY3Rpb24gZm9ybWF0Q2F0ZWdvcnlOYW1lKGNhdGVnb3J5OiBzdHJpbmcpOiBzdHJpbmcge1xuICBjb25zdCBuYW1lczogUmVjb3JkPHN0cmluZywgc3RyaW5nPiA9IHtcbiAgICAnb24tcGFnZSc6ICdPbi1QYWdlJyxcbiAgICAnc29jaWFsLW1ldGEnOiAnU29jaWFsIE1ldGEnLFxuICAgICdwZXJmb3JtYW5jZSc6ICdQZXJmb3JtYW5jZScsXG4gICAgJ2NyYXdsYWJpbGl0eSc6ICdDcmF3bGFiaWxpdHknLFxuICAgICdpbmRleGFiaWxpdHknOiAnSW5kZXhhYmlsaXR5JyxcbiAgICAnc3RydWN0dXJlZC1kYXRhJzogJ1N0cnVjdHVyZWQgRGF0YScsXG4gICAgJ3NlY3VyaXR5JzogJ1NlY3VyaXR5JyxcbiAgICAnbW9iaWxlJzogJ01vYmlsZScsXG4gICAgJ2xpbmtzJzogJ0xpbmtzJyxcbiAgICAnaW1hZ2VzJzogJ0ltYWdlcycsXG4gICAgJ2NvbnRlbnQnOiAnQ29udGVudCcsXG4gICAgJ2FpLXJlYWRpbmVzcyc6ICdBSSBSZWFkaW5lc3MnLFxuICAgICdsb2NhbC1zZW8nOiAnTG9jYWwgU0VPJyxcbiAgfTtcbiAgcmV0dXJuIG5hbWVzW2NhdGVnb3J5XSB8fCBjYXRlZ29yeS5jaGFyQXQoMCkudG9VcHBlckNhc2UoKSArIGNhdGVnb3J5LnNsaWNlKDEpO1xufVxuXG4vKiogVGV4dCBzYWZlIGluc2lkZSB0aGUgY29tbWVudCdzIE1hcmtkb3duOiBubyBjb2RlIHNwYW5zLCBlbXBoYXNpcywgdGFncyBvciB0YWJsZSBwaXBlcy4gVW5kZXJzY29yZXMgc3RheTogZXZlcnkgaXNzdWUgY29kZSBoYXMgdGhlbS4gKi9cbmNvbnN0IHBsYWluID0gKHRleHQ6IHN0cmluZykgPT4gdGV4dC5yZXBsYWNlKC9bYCo8PnxdL2csICcnKTtcblxuLyoqIEEgZmluZGluZyBhcyBvbmUgTWFya2Rvd24gbGlzdCBsaW5lOiB0aGUgY29kZSwgdGhlIHRpdGxlLCB0aGUgcGFnZXMuICovXG5leHBvcnQgZnVuY3Rpb24gaXNzdWVMaW5lKGlzc3VlOiBBdWRpdElzc3VlKTogc3RyaW5nIHtcbiAgY29uc3QgcGFnZXMgPSBpc3N1ZS5hZmZlY3RlZFVybHM/Lmxlbmd0aCA/IGAgKCR7aXNzdWUuYWZmZWN0ZWRVcmxzLmxlbmd0aCA9PT0gMSA/IHBsYWluKGlzc3VlLmFmZmVjdGVkVXJsc1swXSkgOiBgJHtpc3N1ZS5hZmZlY3RlZFVybHMubGVuZ3RofSBwYWdlc2B9KWAgOiAnJztcbiAgcmV0dXJuIGAtIFxcYCR7cGxhaW4oaXNzdWUuY29kZSl9XFxgICR7cGxhaW4oaXNzdWUudGl0bGUpfSR7cGFnZXN9YDtcbn1cblxuLyoqXG4gKiBGb3JtYXRzIHRoZSBhdWRpdCBzdW1tYXJ5IGFzIGEgUFIgY29tbWVudC4gU3RhcnRzIHdpdGggQ09NTUVOVF9NQVJLRVIgc28gdGhlIG5leHQgcnVuIGZpbmRzXG4gKiBhbmQgdXBkYXRlcyBpdC5cbiAqL1xuZXhwb3J0IGZ1bmN0aW9uIGZvcm1hdFBSQ29tbWVudChzdW1tYXJ5OiBBdWRpdFN1bW1hcnksIGdhdGU/OiBHYXRlUmVzdWx0KTogc3RyaW5nIHtcbiAgY29uc3QgeyB1cmwsIHNjb3JlLCBpc3N1ZXNDb3VudCwgZXJyb3JzQ291bnQsIHdhcm5pbmdzQ291bnQsIGNhdGVnb3JpZXMgfSA9IHN1bW1hcnk7XG4gIGNvbnN0IGNvbG9yID0gZ2V0U2NvcmVDb2xvcihzY29yZSk7XG4gIGNvbnN0IHRpdGxlID0gZ2F0ZSAmJiAhZ2F0ZS5wYXNzZWQgPyAnU0VPIGNoZWNrIGZhaWxlZCcgOiBzdW1tYXJ5LmJhc2VsaW5lICYmIHN1bW1hcnkuYmFzZWxpbmUuYWRkZWQubGVuZ3RoID4gMCA/ICdTRU8gY2hlY2s6IG5ldyBmaW5kaW5ncycgOiAnU0VPIGNoZWNrIHBhc3NlZCc7XG5cbiAgbGV0IGNvbW1lbnQgPSBgJHtDT01NRU5UX01BUktFUn1cbiMjICR7dGl0bGV9XG5cbiFbU0VPIFNjb3JlXShodHRwczovL2ltZy5zaGllbGRzLmlvL2JhZGdlL1NFTyUyMFNjb3JlLSR7c2NvcmV9JTJGMTAwLSR7Y29sb3J9P3N0eWxlPWZvci10aGUtYmFkZ2UpXG5cbioqVVJMOioqIFxcYCR7dXJsLnJlcGxhY2UoL2AvZywgJycpfVxcYCR7c3VtbWFyeS5kaXIgPyBgIChidWlsdCBpbiBcXGAke3N1bW1hcnkuZGlyLnJlcGxhY2UoL2AvZywgJycpfVxcYClgIDogJyd9XG5cbmA7XG5cbiAgaWYgKGdhdGUgJiYgIWdhdGUucGFzc2VkKSB7XG4gICAgY29tbWVudCArPSBgPiBbIUNBVVRJT05dXG4+ICR7Z2F0ZS5mYWlsdXJlcy5tYXAocGxhaW4pLmpvaW4oJzsgJyl9XG5cbmA7XG4gIH1cblxuICBpZiAoc3VtbWFyeS5iYXNlbGluZSkge1xuICAgIGNvbnN0IGIgPSBzdW1tYXJ5LmJhc2VsaW5lO1xuICAgIGNvbnN0IGRlbHRhID0gYi5zY29yZUJlZm9yZSAhPT0gdW5kZWZpbmVkID8gYCBTY29yZSAke2Iuc2NvcmVCZWZvcmV9IOKGkiAke3Njb3JlfS5gIDogJyc7XG4gICAgY29tbWVudCArPSBgKipTaW5jZSBcXGAke3BsYWluKGIuZmlsZSl9XFxgOioqICR7Yi5hZGRlZC5sZW5ndGh9IG5ldywgJHtiLmZpeGVkLmxlbmd0aH0gZml4ZWQsICR7Yi51bmNoYW5nZWR9IHVuY2hhbmdlZC4ke2RlbHRhfVxcblxcbmA7XG4gICAgaWYgKGIuYWRkZWQubGVuZ3RoID4gMCkgY29tbWVudCArPSBgIyMjIE5ldyBmaW5kaW5nc1xcblxcbiR7Yi5hZGRlZC5zbGljZSgwLCAyMCkubWFwKGlzc3VlTGluZSkuam9pbignXFxuJyl9JHtiLmFkZGVkLmxlbmd0aCA+IDIwID8gYFxcbi0g4oCmIGFuZCAke2IuYWRkZWQubGVuZ3RoIC0gMjB9IG1vcmVgIDogJyd9XFxuXFxuYDtcbiAgICBpZiAoYi5maXhlZC5sZW5ndGggPiAwKSBjb21tZW50ICs9IGAjIyMgRml4ZWRcXG5cXG4ke2IuZml4ZWQuc2xpY2UoMCwgMTApLm1hcChpc3N1ZUxpbmUpLmpvaW4oJ1xcbicpfSR7Yi5maXhlZC5sZW5ndGggPiAxMCA/IGBcXG4tIOKApiBhbmQgJHtiLmZpeGVkLmxlbmd0aCAtIDEwfSBtb3JlYCA6ICcnfVxcblxcbmA7XG4gIH1cblxuICBjb21tZW50ICs9IGAjIyMgU3VtbWFyeVxuXG58IE1ldHJpYyB8IFZhbHVlIHxcbnwtLS0tLS0tLXwtLS0tLS0tfFxufCBTY29yZSB8ICoqJHtzY29yZX0vMTAwKiogfFxufCBQYWdlcyBhdWRpdGVkIHwgJHtzdW1tYXJ5LnBhZ2VzQXVkaXRlZH0gfFxufCBUb3RhbCBJc3N1ZXMgfCAke2lzc3Vlc0NvdW50fSBpc3N1ZXMke3N1bW1hcnkuaWdub3JlZENvdW50ID8gYCAoJHtzdW1tYXJ5Lmlnbm9yZWRDb3VudH0gaWdub3JlZCBieSByYW5rY2xpLmNvbmZpZy5qc29uKWAgOiAnJ30gfFxufCBFcnJvcnMgfCAke2Vycm9yc0NvdW50fSBlcnJvcnMgfFxufCBXYXJuaW5ncyB8ICR7d2FybmluZ3NDb3VudH0gd2FybmluZ3MgfFxuXG5gO1xuXG4gIC8vIENhdGVnb3J5IGJyZWFrZG93blxuICBjb25zdCBjYXRlZ29yeUVudHJpZXMgPSBPYmplY3QuZW50cmllcyhjYXRlZ29yaWVzKTtcbiAgaWYgKGNhdGVnb3J5RW50cmllcy5sZW5ndGggPiAwKSB7XG4gICAgY29tbWVudCArPSBgIyMjIENhdGVnb3J5IEJyZWFrZG93blxuXG58IENhdGVnb3J5IHwgU2NvcmUgfCBJc3N1ZXMgfFxufC0tLS0tLS0tLS18LS0tLS0tLXwtLS0tLS0tLXxcbmA7XG4gICAgZm9yIChjb25zdCBbY2F0ZWdvcnksIGRhdGFdIG9mIGNhdGVnb3J5RW50cmllcykge1xuICAgICAgY29uc3QgZW1vamkgPSBkYXRhLnNjb3JlID49IDcwID8gJzp3aGl0ZV9jaGVja19tYXJrOicgOiBkYXRhLnNjb3JlID49IDUwID8gJzp3YXJuaW5nOicgOiAnOng6JztcbiAgICAgIGNvbW1lbnQgKz0gYHwgJHtlbW9qaX0gJHtmb3JtYXRDYXRlZ29yeU5hbWUoY2F0ZWdvcnkpfSB8ICR7ZGF0YS5zY29yZX0vMTAwIHwgJHtkYXRhLmlzc3Vlc30gfFxcbmA7XG4gICAgfVxuICAgIGNvbW1lbnQgKz0gJ1xcbic7XG4gIH1cblxuICAvLyBBY3Rpb25hYmxlIGZpeCBicmlkZ2Ugd2hlbiBpc3N1ZXMgd2VyZSBmb3VuZFxuICBpZiAoaXNzdWVzQ291bnQgPiAwKSB7XG4gICAgY29uc3Qgc2FmZVVybCA9IHVybC5yZXBsYWNlKC9gL2csICcnKTtcbiAgICBjb25zdCBmaXhIcmVmID0gYGh0dHBzOi8vcmFua2NsaS5kZXYvc2lnbnVwP3NpdGU9JHtlbmNvZGVVUklDb21wb25lbnQoc2FmZVVybCl9JmludGVudD1wcmA7XG4gICAgY29tbWVudCArPSBgIyMjIEZpeCB0aGVzZSBpc3N1ZXNcblxuLSAqKkF1dG9tYXRlZCBHaXRIdWIgUFIgKGZpcnN0IFBSIGZyZWUpOioqIFtPcGVuIEF1dG8tRml4IFBSIG9uIFJhbmtDTEldKCR7Zml4SHJlZn0pXG4tICoqVXNpbmcgQ3Vyc29yLCBDbGF1ZGUgQ29kZSwgTG92YWJsZSwgQm9sdCwgb3IgdjA/KiogUnVuIFxcYG5weCBAcmFua2NsaS9jbGkgYXVkaXQgLS11cmwgJHtzYWZlVXJsfSAtbyBwcm9tcHRcXGAgZm9yIGEgcGFzdGUtcmVhZHksIGZyYW1ld29yay1zYWZlIGZpeCBwcm9tcHQuXG5cbmA7XG4gIH1cblxuICAvLyBGb290ZXJcbiAgY29tbWVudCArPSBgLS0tXG46cm9ib3Q6IFBvd2VyZWQgYnkgW1JhbmtDTEldKGh0dHBzOi8vcmFua2NsaS5kZXYpYDtcblxuICByZXR1cm4gY29tbWVudDtcbn1cbiJdfQ==
 ;// CONCATENATED MODULE: ./src/run.ts
 /**
  * The action's run order, with every side effect injected so it can be
@@ -125353,7 +126924,7 @@ async function runAction(deps) {
         deps.setFailed(`Action failed: ${error instanceof Error ? error.message : String(error)}`);
     }
 }
-//# sourceMappingURL=data:application/json;base64,eyJ2ZXJzaW9uIjozLCJmaWxlIjoiIiwic291cmNlUm9vdCI6IiIsInNvdXJjZXMiOlsiZmlsZTovLy90bXAvY2xhdWRlLTEwMDAvLWhvbWUtYnNiLUNvZGUtcHJvZHVjdHMtcmFua2NsaS1kZXYvZmRhMjdiMzctZTYzNi00ODA5LWE1ZTYtOTZhMWY0MDhmY2NlL3NjcmF0Y2hwYWQvcmFua2NsaS1wdWJsaWMvcGFja2FnZXMvZ2l0aHViLWFjdGlvbi9zcmMvcnVuLnRzIl0sIm5hbWVzIjpbXSwibWFwcGluZ3MiOiJBQUFBOzs7Ozs7Ozs7R0FTRztBQUNILE9BQU8sRUFBRSxVQUFVLEVBQUUsUUFBUSxFQUFFLE1BQU0sU0FBUyxDQUFDO0FBQy9DLE9BQU8sRUFBRSxVQUFVLEVBQUUsSUFBSSxFQUFFLE1BQU0sV0FBVyxDQUFDO0FBQzdDLE9BQU8sRUFDTCxvQkFBb0IsRUFDcEIsZ0JBQWdCLEVBQ2hCLFlBQVksRUFDWixVQUFVLEVBQ1YsU0FBUyxFQUNULFlBQVksRUFDWixPQUFPLEdBTVIsTUFBTSx3QkFBd0IsQ0FBQztBQUNoQyxPQUFPLEVBQUUsV0FBVyxFQUFFLFNBQVMsRUFBRSxhQUFhLEVBQUUsZUFBZSxFQUFxQixNQUFNLGFBQWEsQ0FBQztBQTRDeEcsS0FBSyxVQUFVLFVBQVUsQ0FBQyxJQUFnQixFQUFFLElBQVksRUFBRSxFQUE4QjtJQUN0RixJQUFJLENBQUM7UUFDSCxNQUFNLEVBQUUsRUFBRSxDQUFDO0lBQ2IsQ0FBQztJQUFDLE9BQU8sS0FBSyxFQUFFLENBQUM7UUFDZixJQUFJLENBQUMsT0FBTyxDQUFDLEdBQUcsSUFBSSxZQUFZLEtBQUssWUFBWSxLQUFLLENBQUMsQ0FBQyxDQUFDLEtBQUssQ0FBQyxPQUFPLENBQUMsQ0FBQyxDQUFDLE1BQU0sQ0FBQyxLQUFLLENBQUMsRUFBRSxDQUFDLENBQUM7SUFDNUYsQ0FBQztBQUNILENBQUM7QUFFRCxNQUFNLHlCQUF5QixHQUFHLEVBQUUsQ0FBQztBQUVyQyxNQUFNLENBQUMsS0FBSyxVQUFVLFNBQVMsQ0FBQyxJQUFnQjtJQUM5QyxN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QUFDSCxDQUFDIiwic291cmNlc0NvbnRlbnQiOlsiLyoqXG4gKiBUaGUgYWN0aW9uJ3MgcnVuIG9yZGVyLCB3aXRoIGV2ZXJ5IHNpZGUgZWZmZWN0IGluamVjdGVkIHNvIGl0IGNhbiBiZVxuICogdGVzdGVkLiBpbmRleC50cyB3aXJlcyBpbiBAYWN0aW9ucy9jb3JlLCBAYWN0aW9ucy9naXRodWIgYW5kIHRoZSBydW50aW1lLlxuICpcbiAqIE9yZGVyIG1hdHRlcnM6IHRoZSBnYXRlIGlzIGRlY2lkZWQgcmlnaHQgYWZ0ZXIgdGhlIGF1ZGl0LCBhbmQgbm90aGluZ1xuICogYWZ0ZXIgdGhhdCAoam9iIHN1bW1hcnksIGFubm90YXRpb25zLCBQUiBjb21tZW50LCBhbGVydHMpIGNhbiBjaGFuZ2UgaXQuXG4gKiBUaGUgUFIgY29tbWVudCB1c2VkIHRvIHJ1biBmaXJzdCBhbmQgdGhyb3cgb24gYSByZWFkLW9ubHkgdG9rZW4gKGV2ZXJ5XG4gKiBmb3JrIFBSKSwgc28gdGhlIGFjdGlvbiBmYWlsZWQgd2l0aCBcIlJlc291cmNlIG5vdCBhY2Nlc3NpYmxlIGJ5XG4gKiBpbnRlZ3JhdGlvblwiIGluc3RlYWQgb2YgcmVwb3J0aW5nIC0gb3IgcGFzc2luZyAtIHRoZSBhY3R1YWwgYXVkaXQuXG4gKi9cbmltcG9ydCB7IGV4aXN0c1N5bmMsIHN0YXRTeW5jIH0gZnJvbSAnbm9kZTpmcyc7XG5pbXBvcnQgeyBpc0Fic29sdXRlLCBqb2luIH0gZnJvbSAnbm9kZTpwYXRoJztcbmltcG9ydCB7XG4gIHJlc29sdmVBdWRpdFNldHRpbmdzLFxuICBsb2FkQmFzZWxpbmVGaWxlLFxuICBhcHBseUlnbm9yZXMsXG4gIGRpZmZJc3N1ZXMsXG4gIGlzc3VlS2V5cyxcbiAgZXZhbHVhdGVHYXRlLFxuICBpc0dhdGVkLFxuICB0eXBlIEF1ZGl0SXNzdWUsXG4gIHR5cGUgQXVkaXRTZXR0aW5ncyxcbiAgdHlwZSBCYXNlbGluZVJlcG9ydCxcbiAgdHlwZSBHYXRlUmVzdWx0LFxuICB0eXBlIFNpdGVBdWRpdFJlc3VsdCxcbn0gZnJvbSAnQHJhbmtjbGkvYWdlbnQtcnVudGltZSc7XG5pbXBvcnQgeyBwYXJzZUlucHV0cywgc3VtbWFyaXplLCBzaG91bGRDb21tZW50LCBmb3JtYXRQUkNvbW1lbnQsIHR5cGUgQXVkaXRTdW1tYXJ5IH0gZnJvbSAnLi9hY3Rpb24uanMnO1xuXG5leHBvcnQgaW50ZXJmYWNlIEFwaVZhbGlkYXRpb25SZXN1bHQge1xuICB2YWxpZDogYm9vbGVhbjtcbiAgZXJyb3I/OiBzdHJpbmc7XG4gIGVycm9yQ29kZT86ICdyYXRlX2xpbWl0ZWQnIHwgJ3NjaGVkdWxlX2V4Y2VlZGVkJyB8ICdpbnZhbGlkX2tleScgfCAnbm9fYWNjZXNzJyB8ICd1bmF2YWlsYWJsZSc7XG4gIHRpZXI/OiBzdHJpbmc7XG4gIG5leHRBbGxvd2VkQXQ/OiBzdHJpbmc7XG4gIHVwZ3JhZGVVcmw/OiBzdHJpbmc7XG4gIHJhdGVMaW1pdD86IHsgbGltaXQ6IG51bWJlcjsgcmVtYWluaW5nOiBudW1iZXI7IHJlc2V0c0F0OiBzdHJpbmcgfTtcbn1cblxuZXhwb3J0IGludGVyZmFjZSBBbGVydFBheWxvYWQge1xuICB1cmw6IHN0cmluZztcbiAgc2NvcmU6IG51bWJlcjtcbiAgaXNzdWVzRm91bmQ6IG51bWJlcjtcbiAgZXJyb3JDb3VudDogbnVtYmVyO1xuICBmYWlsZWQ6IGJvb2xlYW47XG4gIGZhaWx1cmVzOiBzdHJpbmdbXTtcbn1cblxuZXhwb3J0IHR5cGUgQW5ub3RhdGlvbkxldmVsID0gJ2Vycm9yJyB8ICd3YXJuaW5nJyB8ICdub3RpY2UnO1xuXG5leHBvcnQgaW50ZXJmYWNlIEFjdGlvbkRlcHMge1xuICBnZXRJbnB1dChuYW1lOiBzdHJpbmcpOiBzdHJpbmc7XG4gIGluZm8obWVzc2FnZTogc3RyaW5nKTogdm9pZDtcbiAgd2FybmluZyhtZXNzYWdlOiBzdHJpbmcpOiB2b2lkO1xuICBzZXRPdXRwdXQobmFtZTogc3RyaW5nLCB2YWx1ZTogc3RyaW5nIHwgbnVtYmVyIHwgYm9vbGVhbik6IHZvaWQ7XG4gIHNldEZhaWxlZChtZXNzYWdlOiBzdHJpbmcpOiB2b2lkO1xuICB2YWxpZGF0ZUFwaUtleShhcGlLZXk6IHN0cmluZyk6IFByb21pc2U8QXBpVmFsaWRhdGlvblJlc3VsdD47XG4gIC8qKiBUaGUgZW5naW5lJ3Mgc2l0ZSBhdWRpdCB3aXRoIHRoZXNlIHNldHRpbmdzIChgZGlyYCBhbHJlYWR5IGFic29sdXRlKS4gKi9cbiAgcnVuQXVkaXQoc2V0dGluZ3M6IEF1ZGl0U2V0dGluZ3MgJiB7IHVybDogc3RyaW5nIH0pOiBQcm9taXNlPFNpdGVBdWRpdFJlc3VsdCB8IG51bGw+O1xuICB3cml0ZUpvYlN1bW1hcnkoc3VtbWFyeTogQXVkaXRTdW1tYXJ5LCBnYXRlOiBHYXRlUmVzdWx0KTogUHJvbWlzZTx2b2lkPjtcbiAgLyoqIE9uZSBhbm5vdGF0aW9uIG9uIHRoZSBydW47IGBmaWxlYCB3aGVuIHRoZSBmaW5kaW5nIG1hcHMgdG8gYSBmaWxlIGluIHRoZSBjaGVja291dC4gKi9cbiAgYW5ub3RhdGU/OiAobGV2ZWw6IEFubm90YXRpb25MZXZlbCwgbWVzc2FnZTogc3RyaW5nLCBwcm9wZXJ0aWVzOiB7IHRpdGxlOiBzdHJpbmc7IGZpbGU/OiBzdHJpbmcgfSkgPT4gdm9pZDtcbiAgLyoqIENyZWF0ZSB0aGUgUFIgY29tbWVudCwgb3IgdXBkYXRlIHRoZSBvbmUgdGhhdCBjYXJyaWVzIENPTU1FTlRfTUFSS0VSLiBVbmRlZmluZWQgb3V0c2lkZSBwdWxsIHJlcXVlc3RzLiAqL1xuICB1cHNlcnRQUkNvbW1lbnQ/OiAoYm9keTogc3RyaW5nLCB0b2tlbjogc3RyaW5nKSA9PiBQcm9taXNlPCdjcmVhdGVkJyB8ICd1cGRhdGVkJz47XG4gIC8qKiBXcml0ZSB0aGUgSlNPTiByZXBvcnQgd2hlcmUgYHJlcG9ydC1maWxlYCBzYXlzLiAqL1xuICB3cml0ZUZpbGU/OiAocGF0aDogc3RyaW5nLCBjb250ZW50OiBzdHJpbmcpID0+IHZvaWQ7XG4gIHNlbmRBbGVydChjaGFubmVsOiAnc2xhY2snIHwgJ2Rpc2NvcmQnLCB3ZWJob29rVXJsOiBzdHJpbmcsIHBheWxvYWQ6IEFsZXJ0UGF5bG9hZCk6IFByb21pc2U8dm9pZD47XG4gIC8qKiBUaGUgd29ya3NwYWNlIChkZWZhdWx0OiBwcm9jZXNzLmN3ZCgpKS4gKi9cbiAgY3dkPzogc3RyaW5nO1xufVxuXG5hc3luYyBmdW5jdGlvbiBiZXN0RWZmb3J0KGRlcHM6IEFjdGlvbkRlcHMsIHdoYXQ6IHN0cmluZywgZm46ICgpID0+IFByb21pc2U8dm9pZD4gfCB2b2lkKTogUHJvbWlzZTx2b2lkPiB7XG4gIHRyeSB7XG4gICAgYXdhaXQgZm4oKTtcbiAgfSBjYXRjaCAoZXJyb3IpIHtcbiAgICBkZXBzLndhcm5pbmcoYCR7d2hhdH0gZmFpbGVkOiAke2Vycm9yIGluc3RhbmNlb2YgRXJyb3IgPyBlcnJvci5tZXNzYWdlIDogU3RyaW5nKGVycm9yKX1gKTtcbiAgfVxufVxuXG5jb25zdCBNQVhfQU5OT1RBVElPTlNfUEVSX0xFVkVMID0gMTA7XG5cbmV4cG9ydCBhc3luYyBmdW5jdGlvbiBydW5BY3Rpb24oZGVwczogQWN0aW9uRGVwcyk6IFByb21pc2U8dm9pZD4ge1xuICBjb25zdCBjd2QgPSBkZXBzLmN3ZCA/PyBwcm9jZXNzLmN3ZCgpO1xuICB0cnkge1xuICAgIGNvbnN0IGlucHV0cyA9IHBhcnNlSW5wdXRzKChuYW1lKSA9PiBkZXBzLmdldElucHV0KG5hbWUpKTtcbiAgICBmb3IgKGNvbnN0IHdhcm5pbmcgb2YgaW5wdXRzLndhcm5pbmdzKSBkZXBzLndhcm5pbmcod2FybmluZyk7XG5cbiAgICBjb25zdCByZXNvbHZlZCA9IHJlc29sdmVBdWRpdFNldHRpbmdzKHtcbiAgICAgIHVybDogaW5wdXRzLnVybCxcbiAgICAgIGRpcjogaW5wdXRzLmRpcixcbiAgICAgIG1heFBhZ2VzOiBpbnB1dHMubWF4UGFnZXMsXG4gICAgICBmYWlsT246IGlucHV0cy5mYWlsT24sXG4gICAgICBiYXNlbGluZTogaW5wdXRzLmJhc2VsaW5lLFxuICAgICAgaGVhZGVyOiBpbnB1dHMuaGVhZGVycyxcbiAgICAgIGNvbmZpZzogaW5wdXRzLmNvbmZpZyxcbiAgICB9LCBjd2QpO1xuICAgIGlmIChyZXNvbHZlZC5lcnJvciB8fCAhcmVzb2x2ZWQuc2V0dGluZ3MpIHtcbiAgICAgIGRlcHMuc2V0RmFpbGVkKHJlc29sdmVkLmVycm9yID8/ICdJbnZhbGlkIHNldHRpbmdzJyk7XG4gICAgICByZXR1cm47XG4gICAgfVxuICAgIGNvbnN0IHNldHRpbmdzID0gcmVzb2x2ZWQuc2V0dGluZ3M7XG4gICAgaWYgKHNldHRpbmdzLmRpcikge1xuICAgICAgY29uc3QgZGlyID0gaXNBYnNvbHV0ZShzZXR0aW5ncy5kaXIpID8gc2V0dGluZ3MuZGlyIDogam9pbihjd2QsIHNldHRpbmdzLmRpcik7XG4gICAgICBpZiAoIWV4aXN0c1N5bmMoZGlyKSB8fCAhc3RhdFN5bmMoZGlyKS5pc0RpcmVjdG9yeSgpKSB7XG4gICAgICAgIGRlcHMuc2V0RmFpbGVkKGBkaXIgXCIke3NldHRpbmdzLmRpcn1cIiBpcyBub3QgYSBkaXJlY3RvcnkgaW4gdGhlIHdvcmtzcGFjZSAoY2hlY2sgb3V0IHRoZSByZXBvc2l0b3J5IGFuZCBidWlsZCBpdCBmaXJzdClgKTtcbiAgICAgICAgcmV0dXJuO1xuICAgICAgfVxuICAgICAgc2V0dGluZ3MuZGlyID0gZGlyO1xuICAgICAgc2V0dGluZ3MudXJsIHx8PSAnaHR0cDovL2xvY2FsaG9zdCc7XG4gICAgfVxuICAgIGNvbnN0IHVybCA9IHNldHRpbmdzLnVybDtcbiAgICBpZiAoIXVybCkge1xuICAgICAgZGVwcy5zZXRGYWlsZWQoJ1NldCBgdXJsYCAodGhlIHNpdGUgb3IgcHJldmlldyB0byBhdWRpdCkgb3IgYGRpcmAgKGEgYnVpbGQgZGlyZWN0b3J5KScpO1xuICAgICAgcmV0dXJuO1xuICAgIH1cbiAgICB0cnkge1xuICAgICAgY29uc3QgcGFyc2VkID0gbmV3IFVSTCh1cmwpO1xuICAgICAgaWYgKHBhcnNlZC5wcm90b2NvbCAhPT0gJ2h0dHA6JyAmJiBwYXJzZWQucHJvdG9jb2wgIT09ICdodHRwczonKSB0aHJvdyBuZXcgRXJyb3IoJ25vdCBodHRwKHMpJyk7XG4gICAgfSBjYXRjaCB7XG4gICAgICBkZXBzLnNldEZhaWxlZChgSW52YWxpZCB1cmwgaW5wdXQgXCIke3VybH1cIiAtIHVzZSBhIGZ1bGwgaHR0cChzKSBVUkxgKTtcbiAgICAgIHJldHVybjtcbiAgICB9XG5cbiAgICBsZXQgYmFzZWxpbmU6IChCYXNlbGluZVJlcG9ydCAmIHsgZmlsZTogc3RyaW5nIH0pIHwgdW5kZWZpbmVkO1xuICAgIGlmIChzZXR0aW5ncy5iYXNlbGluZUZpbGUpIHtcbiAgICAgIGNvbnN0IHJlYWQgPSBsb2FkQmFzZWxpbmVGaWxlKHNldHRpbmdzLmJhc2VsaW5lRmlsZSwgY3dkKTtcbiAgICAgIGlmIChyZWFkLmVycm9yKSB7XG4gICAgICAgIGRlcHMuc2V0RmFpbGVkKHJlYWQuZXJyb3IpO1xuICAgICAgICByZXR1cm47XG4gICAgICB9XG4gICAgICBiYXNlbGluZSA9IHJlYWQuYmFzZWxpbmU7XG4gICAgfVxuXG4gICAgLy8gVGhlIGF1ZGl0IHJ1bnMgZW50aXJlbHkgaW4gdGhpcyBydW5uZXI7IHRoZSBrZXkgb25seSBpZGVudGlmaWVzIHRoZVxuICAgIC8vIGFjY291bnQuIFNvIGEgcXVvdGEgb3IgcGxhbiBwcm9ibGVtIGlzIGEgd2FybmluZyBhbmQgdGhlIGF1ZGl0IHN0aWxsXG4gICAgLy8gcnVucyAtIHJldHVybmluZyBlYXJseSBoZXJlIHVzZWQgdG8gcmVwb3J0IHN1Y2Nlc3Mgb24gYSByYXRlLWxpbWl0ZWRcbiAgICAvLyBkYXkgd2l0aG91dCBhdWRpdGluZyBhbnl0aGluZy4gT25seSBhIHdyb25nL3Jldm9rZWQga2V5IGZhaWxzLlxuICAgIGlmIChpbnB1dHMuYXBpS2V5KSB7XG4gICAgICBkZXBzLmluZm8oJ1ZhbGlkYXRpbmcgQVBJIGtleS4uLicpO1xuICAgICAgY29uc3QgdmFsaWRhdGlvbiA9IGF3YWl0IGRlcHMudmFsaWRhdGVBcGlLZXkoaW5wdXRzLmFwaUtleSk7XG4gICAgICBpZiAodmFsaWRhdGlvbi52YWxpZCkge1xuICAgICAgICBkZXBzLmluZm8oYEFQSSBrZXkgdmFsaWQuIFBsYW46ICR7dmFsaWRhdGlvbi50aWVyID8/ICd1bmtub3duJ31gKTtcbiAgICAgICAgaWYgKHZhbGlkYXRpb24ucmF0ZUxpbWl0KSB7XG4gICAgICAgICAgZGVwcy5zZXRPdXRwdXQoJ3JhdGUtbGltaXQtcmVtYWluaW5nJywgdmFsaWRhdGlvbi5yYXRlTGltaXQucmVtYWluaW5nKTtcbiAgICAgICAgICBkZXBzLnNldE91dHB1dCgncmF0ZS1saW1pdC1yZXNldHMtYXQnLCB2YWxpZGF0aW9uLnJhdGVMaW1pdC5yZXNldHNBdCk7XG4gICAgICAgIH1cbiAgICAgIH0gZWxzZSBpZiAodmFsaWRhdGlvbi5lcnJvckNvZGUgPT09ICdpbnZhbGlkX2tleScpIHtcbiAgICAgICAgZGVwcy5zZXRGYWlsZWQoYEFQSSBrZXkgdmFsaWRhdGlvbiBmYWlsZWQ6ICR7dmFsaWRhdGlvbi5lcnJvcn1gKTtcbiAgICAgICAgcmV0dXJuO1xuICAgICAgfSBlbHNlIHtcbiAgICAgICAgZGVwcy53YXJuaW5nKGBSYW5rQ0xJIEFQSSBrZXkgbm90IHVzYWJsZSByaWdodCBub3cgKCR7dmFsaWRhdGlvbi5lcnJvcn0pIC0gcnVubmluZyB0aGUgYXVkaXQgYW55d2F5LmApO1xuICAgICAgICBpZiAodmFsaWRhdGlvbi5lcnJvckNvZGUgPT09ICdyYXRlX2xpbWl0ZWQnICYmIHZhbGlkYXRpb24ubmV4dEFsbG93ZWRBdCkge1xuICAgICAgICAgIGRlcHMuc2V0T3V0cHV0KCdyYXRlLWxpbWl0LXJlbWFpbmluZycsIDApO1xuICAgICAgICAgIGRlcHMuc2V0T3V0cHV0KCdyYXRlLWxpbWl0LXJlc2V0cy1hdCcsIHZhbGlkYXRpb24ubmV4dEFsbG93ZWRBdCk7XG4gICAgICAgIH1cbiAgICAgICAgaWYgKHZhbGlkYXRpb24udXBncmFkZVVybCkgZGVwcy5pbmZvKGBVcGdyYWRlOiAke3ZhbGlkYXRpb24udXBncmFkZVVybH1gKTtcbiAgICAgIH1cbiAgICB9XG5cbiAgICBkZXBzLmluZm8oc2V0dGluZ3MuZGlyID8gYFJ1bm5pbmcgU0VPIGF1ZGl0IG9uICR7c2V0dGluZ3MuZGlyfSBhcyAke3VybH1gIDogYFJ1bm5pbmcgU0VPIGF1ZGl0IG9uOiAke3VybH1gKTtcbiAgICBpZiAoc2V0dGluZ3MuY29uZmlnUGF0aCkgZGVwcy5pbmZvKGBVc2luZyAke3NldHRpbmdzLmNvbmZpZ1BhdGh9YCk7XG4gICAgY29uc3Qgc3RhcnRlZEF0ID0gbmV3IERhdGUoKTtcbiAgICBjb25zdCByZXN1bHQgPSBhd2FpdCBkZXBzLnJ1bkF1ZGl0KHsgLi4uc2V0dGluZ3MsIHVybCB9KTtcbiAgICBpZiAoIXJlc3VsdCkge1xuICAgICAgZGVwcy5zZXRGYWlsZWQoYCR7dXJsfSBjb3VsZCBub3QgYmUgYXVkaXRlZDogbm8gcGFnZSBjb3VsZCBiZSBhbmFseXplZGApO1xuICAgICAgcmV0dXJuO1xuICAgIH1cblxuICAgIGNvbnN0IHsgaXNzdWVzLCBpZ25vcmVkIH0gPSBhcHBseUlnbm9yZXMocmVzdWx0Lmlzc3Vlcywgc2V0dGluZ3MuaWdub3JlKTtcbiAgICBjb25zdCBkaWZmID0gYmFzZWxpbmUgPyBkaWZmSXNzdWVzKGJhc2VsaW5lLmlzc3VlcywgaXNzdWVzKSA6IHVuZGVmaW5lZDtcbiAgICBjb25zdCBiYXNlbGluZUtleXMgPSBiYXNlbGluZSA/IG5ldyBTZXQoYmFzZWxpbmUuaXNzdWVzLmZsYXRNYXAoaXNzdWVLZXlzKSkgOiB1bmRlZmluZWQ7XG4gICAgY29uc3QgaXNOZXcgPSAoaXNzdWU6IEF1ZGl0SXNzdWUpID0+ICFiYXNlbGluZUtleXMgfHwgaXNzdWVLZXlzKGlzc3VlKS5zb21lKGsgPT4gIWJhc2VsaW5lS2V5cy5oYXMoaykpO1xuICAgIGNvbnN0IHNjb3JlcyA9IHsgLi4uKHJlc3VsdC5wcmltYXJ5UmVwb3J0LmhlYWx0aFNjb3JlID8/IHt9KSwgb3ZlcmFsbDogcmVzdWx0LnNjb3JlIH07XG4gICAgY29uc3QgZ2F0ZSA9IGV2YWx1YXRlR2F0ZShzZXR0aW5ncy5zcGVjLCBkaWZmID8gZGlmZi5hZGRlZCA6IGlzc3Vlcywgc2NvcmVzLCB7IG5ld09ubHk6ICEhZGlmZiB9KTtcbiAgICAvLyBBIHBhZ2UgdGhhdCBjb3VsZG4ndCBiZSBhdWRpdGVkIGFsd2F5cyBmYWlscyAtIGl0IHNjb3JlcyAwIGFuZCBhIGdyZWVuIGNoZWNrIHdvdWxkIHNheVxuICAgIC8vIHRoZSBzaXRlIGlzIGZpbmUuXG4gICAgaWYgKHJlc3VsdC5wYWdlRmFpbHVyZSkge1xuICAgICAgZ2F0ZS5wYXNzZWQgPSBmYWxzZTtcbiAgICAgIGdhdGUuZmFpbHVyZXMudW5zaGlmdChgJHt1cmx9IGNvdWxkIG5vdCBiZSBhdWRpdGVkOiAke3Jlc3VsdC5wYWdlRmFpbHVyZS50aXRsZX1gKTtcbiAgICB9XG4gICAgY29uc3Qgc3VtbWFyeSA9IHN1bW1hcml6ZSh1cmwsIHJlc3VsdCwgaXNzdWVzLCB7XG4gICAgICBiYXNlbGluZTogYmFzZWxpbmUgJiYgZGlmZiA/IHsgZmlsZTogYmFzZWxpbmUuZmlsZSwgYWRkZWQ6IGRpZmYuYWRkZWQsIGZpeGVkOiBkaWZmLmZpeGVkLCB1bmNoYW5nZWQ6IGRpZmYudW5jaGFuZ2VkLCBzY29yZUJlZm9yZTogYmFzZWxpbmUuc2NvcmUgfSA6IHVuZGVmaW5lZCxcbiAgICAgIGlnbm9yZWRDb3VudDogaWdub3JlZC5sZW5ndGgsXG4gICAgICBkaXI6IGlucHV0cy5kaXIgPz8gc2V0dGluZ3MuY29uZmlnPy5kaXIsXG4gICAgfSk7XG5cbiAgICBkZXBzLmluZm8oYEF1ZGl0IGNvbXBsZXRlLiBTY29yZTogJHtzdW1tYXJ5LnNjb3JlfS8xMDAsIElzc3VlczogJHtzdW1tYXJ5Lmlzc3Vlc0NvdW50fSwgRXJyb3JzOiAke3N1bW1hcnkuZXJyb3JzQ291bnR9JHtkaWZmID8gYCwgTmV3IHNpbmNlIGJhc2VsaW5lOiAke2RpZmYuYWRkZWQubGVuZ3RofWAgOiAnJ31gKTtcblxuICAgIGRlcHMuc2V0T3V0cHV0KCdzY29yZScsIHN1bW1hcnkuc2NvcmUpO1xuICAgIGRlcHMuc2V0T3V0cHV0KCdpc3N1ZXMtY291bnQnLCBzdW1tYXJ5Lmlzc3Vlc0NvdW50KTtcbiAgICBkZXBzLnNldE91dHB1dCgnZXJyb3JzLWNvdW50Jywgc3VtbWFyeS5lcnJvcnNDb3VudCk7XG4gICAgZGVwcy5zZXRPdXRwdXQoJ3dhcm5pbmdzLWNvdW50Jywgc3VtbWFyeS53YXJuaW5nc0NvdW50KTtcbiAgICBkZXBzLnNldE91dHB1dCgnbmV3LWlzc3Vlcy1jb3VudCcsIGRpZmYgPyBkaWZmLmFkZGVkLmxlbmd0aCA6IHN1bW1hcnkuaXNzdWVzQ291bnQpO1xuICAgIGRlcHMuc2V0T3V0cHV0KCdmaXhlZC1pc3N1ZXMtY291bnQnLCBkaWZmID8gZGlmZi5maXhlZC5sZW5ndGggOiAwKTtcbiAgICBkZXBzLnNldE91dHB1dCgncGFzc2VkJywgZ2F0ZS5wYXNzZWQpO1xuICAgIGNvbnN0IHJlcG9ydCA9IHtcbiAgICAgIHVybCxcbiAgICAgIHRpbWVzdGFtcDogc3RhcnRlZEF0LnRvSVNPU3RyaW5nKCksXG4gICAgICBzY29yZTogc3VtbWFyeS5zY29yZSxcbiAgICAgIHBhZ2VzQXVkaXRlZDogcmVzdWx0LnBhZ2VzQXVkaXRlZCxcbiAgICAgIHBhZ2VzOiByZXN1bHQucGFnZXMsXG4gICAgICBkaXNjb3Zlcnk6IHJlc3VsdC5kaXNjb3ZlcnksXG4gICAgICBjaGVja3NSdW46IHJlc3VsdC5jaGVja3NSdW4sXG4gICAgICBjaGVja3NQYXNzZWQ6IHJlc3VsdC5wcmltYXJ5UmVwb3J0LnN1bW1hcnk/LnBhc3NlZCA/PyAwLFxuICAgICAgZnJhbWV3b3JrOiByZXN1bHQuZnJhbWV3b3JrLFxuICAgICAgLi4uKHN1bW1hcnkuZGlyICYmIHsgZGlyOiBzdW1tYXJ5LmRpciB9KSxcbiAgICAgIC4uLihzZXR0aW5ncy5jb25maWdQYXRoICYmIHsgY29uZmlnOiBzZXR0aW5ncy5jb25maWdQYXRoIH0pLFxuICAgICAgaXNzdWVzLFxuICAgICAgLi4uKGlnbm9yZWQubGVuZ3RoID4gMCAmJiB7IGlnbm9yZWQgfSksXG4gICAgICAuLi4oc3VtbWFyeS5iYXNlbGluZSAmJiB7IGJhc2VsaW5lOiBzdW1tYXJ5LmJhc2VsaW5lIH0pLFxuICAgICAgaGVhbHRoU2NvcmVzOiByZXN1bHQucHJpbWFyeVJlcG9ydC5oZWFsdGhTY29yZSxcbiAgICAgIC4uLihyZXN1bHQucGFnZUZhaWx1cmUgJiYgeyBlcnJvcjogcmVzdWx0LnBhZ2VGYWlsdXJlLnRpdGxlIH0pLFxuICAgICAgLi4uKGlzR2F0ZWQoc2V0dGluZ3Muc3BlYykgJiYgeyBnYXRlIH0pLFxuICAgICAgZXhpdENvZGU6IHJlc3VsdC5wYWdlRmFpbHVyZSA/IDMgOiBnYXRlLnBhc3NlZCA/IDAgOiAxLFxuICAgIH07XG4gICAgZGVwcy5zZXRPdXRwdXQoJ3JlcG9ydC1qc29uJywgSlNPTi5zdHJpbmdpZnkocmVwb3J0KSk7XG4gICAgaWYgKGlucHV0cy5yZXBvcnRGaWxlICYmIGRlcHMud3JpdGVGaWxlKSB7XG4gICAgICBjb25zdCBwYXRoID0gaXNBYnNvbHV0ZShpbnB1dHMucmVwb3J0RmlsZSkgPyBpbnB1dHMucmVwb3J0RmlsZSA6IGpvaW4oY3dkLCBpbnB1dHMucmVwb3J0RmlsZSk7XG4gICAgICBhd2FpdCBiZXN0RWZmb3J0KGRlcHMsIGBXcml0aW5nICR7aW5wdXRzLnJlcG9ydEZpbGV9YCwgKCkgPT4gZGVwcy53cml0ZUZpbGUhKHBhdGgsIEpTT04uc3RyaW5naWZ5KHJlcG9ydCwgbnVsbCwgMikpKTtcbiAgICAgIGRlcHMuc2V0T3V0cHV0KCdyZXBvcnQtZmlsZScsIHBhdGgpO1xuICAgIH1cblxuICAgIC8vIEV2ZXJ5dGhpbmcgYmVsb3cgaXMgcmVwb3J0aW5nLiBOb25lIG9mIGl0IG1heSBjaGFuZ2UgdGhlIG91dGNvbWUuXG4gICAgYXdhaXQgYmVzdEVmZm9ydChkZXBzLCAnV3JpdGluZyB0aGUgam9iIHN1bW1hcnknLCAoKSA9PiBkZXBzLndyaXRlSm9iU3VtbWFyeShzdW1tYXJ5LCBnYXRlKSk7XG5cbiAgICBpZiAoaW5wdXRzLmFubm90YXRpb25zICYmIGRlcHMuYW5ub3RhdGUpIHtcbiAgICAgIC8vIFdpdGggYSBiYXNlbGluZSwgdGhlIG5ldyBmaW5kaW5nczsgb3RoZXJ3aXNlIHRoZSBlcnJvcnMsIGFuZCB0aGUgd2FybmluZ3Mgd2hlbiB0aGVcbiAgICAgIC8vIGdhdGUgY291bnRzIHRoZW0uIFRlbiBwZXIgbGV2ZWw6IEdpdEh1YiBzaG93cyBubyBtb3JlIHRoYW4gdGhhdCBwZXIgc3RlcCBhbnl3YXkuXG4gICAgICBjb25zdCBjYW5kaWRhdGVzID0gZGlmZiA/IGRpZmYuYWRkZWQgOiBpc3N1ZXMuZmlsdGVyKGkgPT4gaS5zZXZlcml0eSA9PT0gJ2Vycm9yJyB8fCBpLnNldmVyaXR5ID09PSAnY3JpdGljYWwnIHx8IChzZXR0aW5ncy5zcGVjLmZhaWxPbiAmJiBzZXR0aW5ncy5zcGVjLmZhaWxPbiAhPT0gJ2Vycm9yJyAmJiBpLnNldmVyaXR5ID09PSAnd2FybmluZycpKTtcbiAgICAgIGNvbnN0IGNvdW50czogUmVjb3JkPEFubm90YXRpb25MZXZlbCwgbnVtYmVyPiA9IHsgZXJyb3I6IDAsIHdhcm5pbmc6IDAsIG5vdGljZTogMCB9O1xuICAgICAgYXdhaXQgYmVzdEVmZm9ydChkZXBzLCAnQW5ub3RhdGluZyB0aGUgcnVuJywgKCkgPT4ge1xuICAgICAgICBmb3IgKGNvbnN0IGlzc3VlIG9mIGNhbmRpZGF0ZXMpIHtcbiAgICAgICAgICBjb25zdCBsZXZlbDogQW5ub3RhdGlvbkxldmVsID0gaXNzdWUuc2V2ZXJpdHkgPT09ICdlcnJvcicgfHwgaXNzdWUuc2V2ZXJpdHkgPT09ICdjcml0aWNhbCcgPyAnZXJyb3InIDogaXNzdWUuc2V2ZXJpdHkgPT09ICd3YXJuaW5nJyA/ICd3YXJuaW5nJyA6ICdub3RpY2UnO1xuICAgICAgICAgIGlmIChjb3VudHNbbGV2ZWxdID49IE1BWF9BTk5PVEFUSU9OU19QRVJfTEVWRUwpIGNvbnRpbnVlO1xuICAgICAgICAgIGNvdW50c1tsZXZlbF0rKztcbiAgICAgICAgICBjb25zdCBwYWdlID0gaXNzdWUuYWZmZWN0ZWRVcmxzPy5bMF07XG4gICAgICAgICAgY29uc3QgZmlsZSA9IHBhZ2UgPyByZXN1bHQuZmlsZXM/LltwYWdlXSA6IHVuZGVmaW5lZDtcbiAgICAgICAgICBjb25zdCB3aGVyZSA9IHBhZ2UgJiYgIWZpbGUgPyBgICgke3BhZ2V9KWAgOiAnJztcbiAgICAgICAgICBkZXBzLmFubm90YXRlIShsZXZlbCwgYCR7aXNzdWUudGl0bGV9JHt3aGVyZX06ICR7aXNzdWUuaG93VG9GaXggfHwgaXNzdWUuZGVzY3JpcHRpb259YCwgeyB0aXRsZTogYCR7aXNzdWUuY29kZX0ke2lzTmV3KGlzc3VlKSAmJiBkaWZmID8gJyAobmV3KScgOiAnJ31gLCBmaWxlIH0pO1xuICAgICAgICB9XG4gICAgICB9KTtcbiAgICB9XG5cbiAgICBpZiAoZGVwcy51cHNlcnRQUkNvbW1lbnQgJiYgc2hvdWxkQ29tbWVudChpbnB1dHMuY29tbWVudE9uUHIsIHN1bW1hcnksIGdhdGUpKSB7XG4gICAgICBjb25zdCB0b2tlbiA9IGlucHV0cy5naXRodWJUb2tlbiB8fCBwcm9jZXNzLmVudi5HSVRIVUJfVE9LRU4gfHwgJyc7XG4gICAgICBhd2FpdCBiZXN0RWZmb3J0KFxuICAgICAgICBkZXBzLFxuICAgICAgICAnUG9zdGluZyB0aGUgUFIgY29tbWVudCAoZm9yayBQUnMgZ2V0IGEgcmVhZC1vbmx5IHRva2VuOyB0aGUgd29ya2Zsb3cgbmVlZHMgYHBlcm1pc3Npb25zOiBwdWxsLXJlcXVlc3RzOiB3cml0ZWApJyxcbiAgICAgICAgYXN5bmMgKCkgPT4ge1xuICAgICAgICAgIGNvbnN0IHdoYXQgPSBhd2FpdCBkZXBzLnVwc2VydFBSQ29tbWVudCEoZm9ybWF0UFJDb21tZW50KHN1bW1hcnksIGdhdGUpLCB0b2tlbik7XG4gICAgICAgICAgZGVwcy5pbmZvKHdoYXQgPT09ICd1cGRhdGVkJyA/ICdVcGRhdGVkIHRoZSBhdWRpdCBjb21tZW50IG9uIHRoZSBwdWxsIHJlcXVlc3QnIDogJ1Bvc3RlZCBhdWRpdCByZXN1bHRzIGFzIGEgUFIgY29tbWVudCcpO1xuICAgICAgICB9LFxuICAgICAgKTtcbiAgICB9XG5cbiAgICBjb25zdCBzaG91bGRBbGVydCA9IChpbnB1dHMuYWxlcnRPbi5pbmNsdWRlcygnZXJyb3InKSAmJiBzdW1tYXJ5LmVycm9yc0NvdW50ID4gMClcbiAgICAgIHx8IChpbnB1dHMuYWxlcnRPbi5pbmNsdWRlcygnZmFpbHVyZScpICYmICFnYXRlLnBhc3NlZCk7XG4gICAgaWYgKHNob3VsZEFsZXJ0KSB7XG4gICAgICBjb25zdCBwYXlsb2FkOiBBbGVydFBheWxvYWQgPSB7XG4gICAgICAgIHVybCxcbiAgICAgICAgc2NvcmU6IHN1bW1hcnkuc2NvcmUsXG4gICAgICAgIGlzc3Vlc0ZvdW5kOiBzdW1tYXJ5Lmlzc3Vlc0NvdW50LFxuICAgICAgICBlcnJvckNvdW50OiBzdW1tYXJ5LmVycm9yc0NvdW50LFxuICAgICAgICBmYWlsZWQ6ICFnYXRlLnBhc3NlZCxcbiAgICAgICAgZmFpbHVyZXM6IGdhdGUuZmFpbHVyZXMsXG4gICAgICB9O1xuICAgICAgaWYgKGlucHV0cy5zbGFja1dlYmhvb2spIHtcbiAgICAgICAgYXdhaXQgYmVzdEVmZm9ydChkZXBzLCAnU2xhY2sgYWxlcnQnLCAoKSA9PiBkZXBzLnNlbmRBbGVydCgnc2xhY2snLCBpbnB1dHMuc2xhY2tXZWJob29rISwgcGF5bG9hZCkpO1xuICAgICAgfVxuICAgICAgaWYgKGlucHV0cy5kaXNjb3JkV2ViaG9vaykge1xuICAgICAgICBhd2FpdCBiZXN0RWZmb3J0KGRlcHMsICdEaXNjb3JkIGFsZXJ0JywgKCkgPT4gZGVwcy5zZW5kQWxlcnQoJ2Rpc2NvcmQnLCBpbnB1dHMuZGlzY29yZFdlYmhvb2shLCBwYXlsb2FkKSk7XG4gICAgICB9XG4gICAgfVxuXG4gICAgaWYgKCFnYXRlLnBhc3NlZCkge1xuICAgICAgZGVwcy5zZXRGYWlsZWQoZ2F0ZS5mYWlsdXJlcy5qb2luKCc7ICcpKTtcbiAgICB9XG4gIH0gY2F0Y2ggKGVycm9yKSB7XG4gICAgZGVwcy5zZXRGYWlsZWQoYEFjdGlvbiBmYWlsZWQ6ICR7ZXJyb3IgaW5zdGFuY2VvZiBFcnJvciA/IGVycm9yLm1lc3NhZ2UgOiBTdHJpbmcoZXJyb3IpfWApO1xuICB9XG59XG4iXX0=
+//# sourceMappingURL=data:application/json;base64,eyJ2ZXJzaW9uIjozLCJmaWxlIjoiIiwic291cmNlUm9vdCI6IiIsInNvdXJjZXMiOlsiZmlsZTovLy9ob21lL2JzYi9Db2RlL3Byb2R1Y3RzL3JhbmtjbGktdjA2Ni9wYWNrYWdlcy9naXRodWItYWN0aW9uL3NyYy9ydW4udHMiXSwibmFtZXMiOltdLCJtYXBwaW5ncyI6IkFBQUE7Ozs7Ozs7OztHQVNHO0FBQ0gsT0FBTyxFQUFFLFVBQVUsRUFBRSxRQUFRLEVBQUUsTUFBTSxTQUFTLENBQUM7QUFDL0MsT0FBTyxFQUFFLFVBQVUsRUFBRSxJQUFJLEVBQUUsTUFBTSxXQUFXLENBQUM7QUFDN0MsT0FBTyxFQUNMLG9CQUFvQixFQUNwQixnQkFBZ0IsRUFDaEIsWUFBWSxFQUNaLFVBQVUsRUFDVixTQUFTLEVBQ1QsWUFBWSxFQUNaLE9BQU8sR0FNUixNQUFNLHdCQUF3QixDQUFDO0FBQ2hDLE9BQU8sRUFBRSxXQUFXLEVBQUUsU0FBUyxFQUFFLGFBQWEsRUFBRSxlQUFlLEVBQXFCLE1BQU0sYUFBYSxDQUFDO0FBNEN4RyxLQUFLLFVBQVUsVUFBVSxDQUFDLElBQWdCLEVBQUUsSUFBWSxFQUFFLEVBQThCO0lBQ3RGLElBQUksQ0FBQztRQUNILE1BQU0sRUFBRSxFQUFFLENBQUM7SUFDYixDQUFDO0lBQUMsT0FBTyxLQUFLLEVBQUUsQ0FBQztRQUNmLElBQUksQ0FBQyxPQUFPLENBQUMsR0FBRyxJQUFJLFlBQVksS0FBSyxZQUFZLEtBQUssQ0FBQyxDQUFDLENBQUMsS0FBSyxDQUFDLE9BQU8sQ0FBQyxDQUFDLENBQUMsTUFBTSxDQUFDLEtBQUssQ0FBQyxFQUFFLENBQUMsQ0FBQztJQUM1RixDQUFDO0FBQ0gsQ0FBQztBQUVELE1BQU0seUJBQXlCLEdBQUcsRUFBRSxDQUFDO0FBRXJDLE1BQU0sQ0FBQyxLQUFLLFVBQVUsU0FBUyxDQUFDLElBQWdCO0lBQzlDLE1BQU0sR0FBRyxHQUFHLElBQUksQ0FBQyxHQUFHLElBQUksT0FBTyxDQUFDLEdBQUcsRUFBRSxDQUFDO0lBQ3RDLElBQUksQ0FBQztRQUNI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ZmZlY3QgaW5qZWN0ZWQgc28gaXQgY2FuIGJlXG4gKiB0ZXN0ZWQuIGluZGV4LnRzIHdpcmVzIGluIEBhY3Rpb25zL2NvcmUsIEBhY3Rpb25zL2dpdGh1YiBhbmQgdGhlIHJ1bnRpbWUuXG4gKlxuICogT3JkZXIgbWF0dGVyczogdGhlIGdhdGUgaXMgZGVjaWRlZCByaWdodCBhZnRlciB0aGUgYXVkaXQsIGFuZCBub3RoaW5nXG4gKiBhZnRlciB0aGF0IChqb2Igc3VtbWFyeSwgYW5ub3RhdGlvbnMsIFBSIGNvbW1lbnQsIGFsZXJ0cykgY2FuIGNoYW5nZSBpdC5cbiAqIFRoZSBQUiBjb21tZW50IHVzZWQgdG8gcnVuIGZpcnN0IGFuZCB0aHJvdyBvbiBhIHJlYWQtb25seSB0b2tlbiAoZXZlcnlcbiAqIGZvcmsgUFIpLCBzbyB0aGUgYWN0aW9uIGZhaWxlZCB3aXRoIFwiUmVzb3VyY2Ugbm90IGFjY2Vzc2libGUgYnlcbiAqIGludGVncmF0aW9uXCIgaW5zdGVhZCBvZiByZXBvcnRpbmcgLSBvciBwYXNzaW5nIC0gdGhlIGFjdHVhbCBhdWRpdC5cbiAqL1xuaW1wb3J0IHsgZXhpc3RzU3luYywgc3RhdFN5bmMgfSBmcm9tICdub2RlOmZzJztcbmltcG9ydCB7IGlzQWJzb2x1dGUsIGpvaW4gfSBmcm9tICdub2RlOnBhdGgnO1xuaW1wb3J0IHtcbiAgcmVzb2x2ZUF1ZGl0U2V0dGluZ3MsXG4gIGxvYWRCYXNlbGluZUZpbGUsXG4gIGFwcGx5SWdub3JlcyxcbiAgZGlmZklzc3VlcyxcbiAgaXNzdWVLZXlzLFxuICBldmFsdWF0ZUdhdGUsXG4gIGlzR2F0ZWQsXG4gIHR5cGUgQXVkaXRJc3N1ZSxcbiAgdHlwZSBBdWRpdFNldHRpbmdzLFxuICB0eXBlIEJhc2VsaW5lUmVwb3J0LFxuICB0eXBlIEdhdGVSZXN1bHQsXG4gIHR5cGUgU2l0ZUF1ZGl0UmVzdWx0LFxufSBmcm9tICdAcmFua2NsaS9hZ2VudC1ydW50aW1lJztcbmltcG9ydCB7IHBhcnNlSW5wdXRzLCBzdW1tYXJpemUsIHNob3VsZENvbW1lbnQsIGZvcm1hdFBSQ29tbWVudCwgdHlwZSBBdWRpdFN1bW1hcnkgfSBmcm9tICcuL2FjdGlvbi5qcyc7XG5cbmV4cG9ydCBpbnRlcmZhY2UgQXBpVmFsaWRhdGlvblJlc3VsdCB7XG4gIHZhbGlkOiBib29sZWFuO1xuICBlcnJvcj86IHN0cmluZztcbiAgZXJyb3JDb2RlPzogJ3JhdGVfbGltaXRlZCcgfCAnc2NoZWR1bGVfZXhjZWVkZWQnIHwgJ2ludmFsaWRfa2V5JyB8ICdub19hY2Nlc3MnIHwgJ3VuYXZhaWxhYmxlJztcbiAgdGllcj86IHN0cmluZztcbiAgbmV4dEFsbG93ZWRBdD86IHN0cmluZztcbiAgdXBncmFkZVVybD86IHN0cmluZztcbiAgcmF0ZUxpbWl0PzogeyBsaW1pdDogbnVtYmVyOyByZW1haW5pbmc6IG51bWJlcjsgcmVzZXRzQXQ6IHN0cmluZyB9O1xufVxuXG5leHBvcnQgaW50ZXJmYWNlIEFsZXJ0UGF5bG9hZCB7XG4gIHVybDogc3RyaW5nO1xuICBzY29yZTogbnVtYmVyO1xuICBpc3N1ZXNGb3VuZDogbnVtYmVyO1xuICBlcnJvckNvdW50OiBudW1iZXI7XG4gIGZhaWxlZDogYm9vbGVhbjtcbiAgZmFpbHVyZXM6IHN0cmluZ1tdO1xufVxuXG5leHBvcnQgdHlwZSBBbm5vdGF0aW9uTGV2ZWwgPSAnZXJyb3InIHwgJ3dhcm5pbmcnIHwgJ25vdGljZSc7XG5cbmV4cG9ydCBpbnRlcmZhY2UgQWN0aW9uRGVwcyB7XG4gIGdldElucHV0KG5hbWU6IHN0cmluZyk6IHN0cmluZztcbiAgaW5mbyhtZXNzYWdlOiBzdHJpbmcpOiB2b2lkO1xuICB3YXJuaW5nKG1lc3NhZ2U6IHN0cmluZyk6IHZvaWQ7XG4gIHNldE91dHB1dChuYW1lOiBzdHJpbmcsIHZhbHVlOiBzdHJpbmcgfCBudW1iZXIgfCBib29sZWFuKTogdm9pZDtcbiAgc2V0RmFpbGVkKG1lc3NhZ2U6IHN0cmluZyk6IHZvaWQ7XG4gIHZhbGlkYXRlQXBpS2V5KGFwaUtleTogc3RyaW5nKTogUHJvbWlzZTxBcGlWYWxpZGF0aW9uUmVzdWx0PjtcbiAgLyoqIFRoZSBlbmdpbmUncyBzaXRlIGF1ZGl0IHdpdGggdGhlc2Ugc2V0dGluZ3MgKGBkaXJgIGFscmVhZHkgYWJzb2x1dGUpLiAqL1xuICBydW5BdWRpdChzZXR0aW5nczogQXVkaXRTZXR0aW5ncyAmIHsgdXJsOiBzdHJpbmcgfSk6IFByb21pc2U8U2l0ZUF1ZGl0UmVzdWx0IHwgbnVsbD47XG4gIHdyaXRlSm9iU3VtbWFyeShzdW1tYXJ5OiBBdWRpdFN1bW1hcnksIGdhdGU6IEdhdGVSZXN1bHQpOiBQcm9taXNlPHZvaWQ+O1xuICAvKiogT25lIGFubm90YXRpb24gb24gdGhlIHJ1bjsgYGZpbGVgIHdoZW4gdGhlIGZpbmRpbmcgbWFwcyB0byBhIGZpbGUgaW4gdGhlIGNoZWNrb3V0LiAqL1xuICBhbm5vdGF0ZT86IChsZXZlbDogQW5ub3RhdGlvbkxldmVsLCBtZXNzYWdlOiBzdHJpbmcsIHByb3BlcnRpZXM6IHsgdGl0bGU6IHN0cmluZzsgZmlsZT86IHN0cmluZyB9KSA9PiB2b2lkO1xuICAvKiogQ3JlYXRlIHRoZSBQUiBjb21tZW50LCBvciB1cGRhdGUgdGhlIG9uZSB0aGF0IGNhcnJpZXMgQ09NTUVOVF9NQVJLRVIuIFVuZGVmaW5lZCBvdXRzaWRlIHB1bGwgcmVxdWVzdHMuICovXG4gIHVwc2VydFBSQ29tbWVudD86IChib2R5OiBzdHJpbmcsIHRva2VuOiBzdHJpbmcpID0+IFByb21pc2U8J2NyZWF0ZWQnIHwgJ3VwZGF0ZWQnPjtcbiAgLyoqIFdyaXRlIHRoZSBKU09OIHJlcG9ydCB3aGVyZSBgcmVwb3J0LWZpbGVgIHNheXMuICovXG4gIHdyaXRlRmlsZT86IChwYXRoOiBzdHJpbmcsIGNvbnRlbnQ6IHN0cmluZykgPT4gdm9pZDtcbiAgc2VuZEFsZXJ0KGNoYW5uZWw6ICdzbGFjaycgfCAnZGlzY29yZCcsIHdlYmhvb2tVcmw6IHN0cmluZywgcGF5bG9hZDogQWxlcnRQYXlsb2FkKTogUHJvbWlzZTx2b2lkPjtcbiAgLyoqIFRoZSB3b3Jrc3BhY2UgKGRlZmF1bHQ6IHByb2Nlc3MuY3dkKCkpLiAqL1xuICBjd2Q/OiBzdHJpbmc7XG59XG5cbmFzeW5jIGZ1bmN0aW9uIGJlc3RFZmZvcnQoZGVwczogQWN0aW9uRGVwcywgd2hhdDogc3RyaW5nLCBmbjogKCkgPT4gUHJvbWlzZTx2b2lkPiB8IHZvaWQpOiBQcm9taXNlPHZvaWQ+IHtcbiAgdHJ5IHtcbiAgICBhd2FpdCBmbigpO1xuICB9IGNhdGNoIChlcnJvcikge1xuICAgIGRlcHMud2FybmluZyhgJHt3aGF0fSBmYWlsZWQ6ICR7ZXJyb3IgaW5zdGFuY2VvZiBFcnJvciA/IGVycm9yLm1lc3NhZ2UgOiBTdHJpbmcoZXJyb3IpfWApO1xuICB9XG59XG5cbmNvbnN0IE1BWF9BTk5PVEFUSU9OU19QRVJfTEVWRUwgPSAxMDtcblxuZXhwb3J0IGFzeW5jIGZ1bmN0aW9uIHJ1bkFjdGlvbihkZXBzOiBBY3Rpb25EZXBzKTogUHJvbWlzZTx2b2lkPiB7XG4gIGNvbnN0IGN3ZCA9IGRlcHMuY3dkID8/IHByb2Nlc3MuY3dkKCk7XG4gIHRyeSB7XG4gICAgY29uc3QgaW5wdXRzID0gcGFyc2VJbnB1dHMoKG5hbWUpID0+IGRlcHMuZ2V0SW5wdXQobmFtZSkpO1xuICAgIGZvciAoY29uc3Qgd2FybmluZyBvZiBpbnB1dHMud2FybmluZ3MpIGRlcHMud2FybmluZyh3YXJuaW5nKTtcblxuICAgIGNvbnN0IHJlc29sdmVkID0gcmVzb2x2ZUF1ZGl0U2V0dGluZ3Moe1xuICAgICAgdXJsOiBpbnB1dHMudXJsLFxuICAgICAgZGlyOiBpbnB1dHMuZGlyLFxuICAgICAgbWF4UGFnZXM6IGlucHV0cy5tYXhQYWdlcyxcbiAgICAgIGZhaWxPbjogaW5wdXRzLmZhaWxPbixcbiAgICAgIGJhc2VsaW5lOiBpbnB1dHMuYmFzZWxpbmUsXG4gICAgICBoZWFkZXI6IGlucHV0cy5oZWFkZXJzLFxuICAgICAgY29uZmlnOiBpbnB1dHMuY29uZmlnLFxuICAgIH0sIGN3ZCk7XG4gICAgaWYgKHJlc29sdmVkLmVycm9yIHx8ICFyZXNvbHZlZC5zZXR0aW5ncykge1xuICAgICAgZGVwcy5zZXRGYWlsZWQocmVzb2x2ZWQuZXJyb3IgPz8gJ0ludmFsaWQgc2V0dGluZ3MnKTtcbiAgICAgIHJldHVybjtcbiAgICB9XG4gICAgY29uc3Qgc2V0dGluZ3MgPSByZXNvbHZlZC5zZXR0aW5ncztcbiAgICBpZiAoc2V0dGluZ3MuZGlyKSB7XG4gICAgICBjb25zdCBkaXIgPSBpc0Fic29sdXRlKHNldHRpbmdzLmRpcikgPyBzZXR0aW5ncy5kaXIgOiBqb2luKGN3ZCwgc2V0dGluZ3MuZGlyKTtcbiAgICAgIGlmICghZXhpc3RzU3luYyhkaXIpIHx8ICFzdGF0U3luYyhkaXIpLmlzRGlyZWN0b3J5KCkpIHtcbiAgICAgICAgZGVwcy5zZXRGYWlsZWQoYGRpciBcIiR7c2V0dGluZ3MuZGlyfVwiIGlzIG5vdCBhIGRpcmVjdG9yeSBpbiB0aGUgd29ya3NwYWNlIChjaGVjayBvdXQgdGhlIHJlcG9zaXRvcnkgYW5kIGJ1aWxkIGl0IGZpcnN0KWApO1xuICAgICAgICByZXR1cm47XG4gICAgICB9XG4gICAgICBzZXR0aW5ncy5kaXIgPSBkaXI7XG4gICAgICBzZXR0aW5ncy51cmwgfHw9ICdodHRwOi8vbG9jYWxob3N0JztcbiAgICB9XG4gICAgY29uc3QgdXJsID0gc2V0dGluZ3MudXJsO1xuICAgIGlmICghdXJsKSB7XG4gICAgICBkZXBzLnNldEZhaWxlZCgnU2V0IGB1cmxgICh0aGUgc2l0ZSBvciBwcmV2aWV3IHRvIGF1ZGl0KSBvciBgZGlyYCAoYSBidWlsZCBkaXJlY3RvcnkpJyk7XG4gICAgICByZXR1cm47XG4gICAgfVxuICAgIHRyeSB7XG4gICAgICBjb25zdCBwYXJzZWQgPSBuZXcgVVJMKHVybCk7XG4gICAgICBpZiAocGFyc2VkLnByb3RvY29sICE9PSAnaHR0cDonICYmIHBhcnNlZC5wcm90b2NvbCAhPT0gJ2h0dHBzOicpIHRocm93IG5ldyBFcnJvcignbm90IGh0dHAocyknKTtcbiAgICB9IGNhdGNoIHtcbiAgICAgIGRlcHMuc2V0RmFpbGVkKGBJbnZhbGlkIHVybCBpbnB1dCBcIiR7dXJsfVwiIC0gdXNlIGEgZnVsbCBodHRwKHMpIFVSTGApO1xuICAgICAgcmV0dXJuO1xuICAgIH1cblxuICAgIGxldCBiYXNlbGluZTogKEJhc2VsaW5lUmVwb3J0ICYgeyBmaWxlOiBzdHJpbmcgfSkgfCB1bmRlZmluZWQ7XG4gICAgaWYgKHNldHRpbmdzLmJhc2VsaW5lRmlsZSkge1xuICAgICAgY29uc3QgcmVhZCA9IGxvYWRCYXNlbGluZUZpbGUoc2V0dGluZ3MuYmFzZWxpbmVGaWxlLCBjd2QpO1xuICAgICAgaWYgKHJlYWQuZXJyb3IpIHtcbiAgICAgICAgZGVwcy5zZXRGYWlsZWQocmVhZC5lcnJvcik7XG4gICAgICAgIHJldHVybjtcbiAgICAgIH1cbiAgICAgIGJhc2VsaW5lID0gcmVhZC5iYXNlbGluZTtcbiAgICB9XG5cbiAgICAvLyBUaGUgYXVkaXQgcnVucyBlbnRpcmVseSBpbiB0aGlzIHJ1bm5lcjsgdGhlIGtleSBvbmx5IGlkZW50aWZpZXMgdGhlXG4gICAgLy8gYWNjb3VudC4gU28gYSBxdW90YSBvciBwbGFuIHByb2JsZW0gaXMgYSB3YXJuaW5nIGFuZCB0aGUgYXVkaXQgc3RpbGxcbiAgICAvLyBydW5zIC0gcmV0dXJuaW5nIGVhcmx5IGhlcmUgdXNlZCB0byByZXBvcnQgc3VjY2VzcyBvbiBhIHJhdGUtbGltaXRlZFxuICAgIC8vIGRheSB3aXRob3V0IGF1ZGl0aW5nIGFueXRoaW5nLiBPbmx5IGEgd3JvbmcvcmV2b2tlZCBrZXkgZmFpbHMuXG4gICAgaWYgKGlucHV0cy5hcGlLZXkpIHtcbiAgICAgIGRlcHMuaW5mbygnVmFsaWRhdGluZyBBUEkga2V5Li4uJyk7XG4gICAgICBjb25zdCB2YWxpZGF0aW9uID0gYXdhaXQgZGVwcy52YWxpZGF0ZUFwaUtleShpbnB1dHMuYXBpS2V5KTtcbiAgICAgIGlmICh2YWxpZGF0aW9uLnZhbGlkKSB7XG4gICAgICAgIGRlcHMuaW5mbyhgQVBJIGtleSB2YWxpZC4gUGxhbjogJHt2YWxpZGF0aW9uLnRpZXIgPz8gJ3Vua25vd24nfWApO1xuICAgICAgICBpZiAodmFsaWRhdGlvbi5yYXRlTGltaXQpIHtcbiAgICAgICAgICBkZXBzLnNldE91dHB1dCgncmF0ZS1saW1pdC1yZW1haW5pbmcnLCB2YWxpZGF0aW9uLnJhdGVMaW1pdC5yZW1haW5pbmcpO1xuICAgICAgICAgIGRlcHMuc2V0T3V0cHV0KCdyYXRlLWxpbWl0LXJlc2V0cy1hdCcsIHZhbGlkYXRpb24ucmF0ZUxpbWl0LnJlc2V0c0F0KTtcbiAgICAgICAgfVxuICAgICAgfSBlbHNlIGlmICh2YWxpZGF0aW9uLmVycm9yQ29kZSA9PT0gJ2ludmFsaWRfa2V5Jykge1xuICAgICAgICBkZXBzLnNldEZhaWxlZChgQVBJIGtleSB2YWxpZGF0aW9uIGZhaWxlZDogJHt2YWxpZGF0aW9uLmVycm9yfWApO1xuICAgICAgICByZXR1cm47XG4gICAgICB9IGVsc2Uge1xuICAgICAgICBkZXBzLndhcm5pbmcoYFJhbmtDTEkgQVBJIGtleSBub3QgdXNhYmxlIHJpZ2h0IG5vdyAoJHt2YWxpZGF0aW9uLmVycm9yfSkgLSBydW5uaW5nIHRoZSBhdWRpdCBhbnl3YXkuYCk7XG4gICAgICAgIGlmICh2YWxpZGF0aW9uLmVycm9yQ29kZSA9PT0gJ3JhdGVfbGltaXRlZCcgJiYgdmFsaWRhdGlvbi5uZXh0QWxsb3dlZEF0KSB7XG4gICAgICAgICAgZGVwcy5zZXRPdXRwdXQoJ3JhdGUtbGltaXQtcmVtYWluaW5nJywgMCk7XG4gICAgICAgICAgZGVwcy5zZXRPdXRwdXQoJ3JhdGUtbGltaXQtcmVzZXRzLWF0JywgdmFsaWRhdGlvbi5uZXh0QWxsb3dlZEF0KTtcbiAgICAgICAgfVxuICAgICAgICBpZiAodmFsaWRhdGlvbi51cGdyYWRlVXJsKSBkZXBzLmluZm8oYFVwZ3JhZGU6ICR7dmFsaWRhdGlvbi51cGdyYWRlVXJsfWApO1xuICAgICAgfVxuICAgIH1cblxuICAgIGRlcHMuaW5mbyhzZXR0aW5ncy5kaXIgPyBgUnVubmluZyBTRU8gYXVkaXQgb24gJHtzZXR0aW5ncy5kaXJ9IGFzICR7dXJsfWAgOiBgUnVubmluZyBTRU8gYXVkaXQgb246ICR7dXJsfWApO1xuICAgIGlmIChzZXR0aW5ncy5jb25maWdQYXRoKSBkZXBzLmluZm8oYFVzaW5nICR7c2V0dGluZ3MuY29uZmlnUGF0aH1gKTtcbiAgICBjb25zdCBzdGFydGVkQXQgPSBuZXcgRGF0ZSgpO1xuICAgIGNvbnN0IHJlc3VsdCA9IGF3YWl0IGRlcHMucnVuQXVkaXQoeyAuLi5zZXR0aW5ncywgdXJsIH0pO1xuICAgIGlmICghcmVzdWx0KSB7XG4gICAgICBkZXBzLnNldEZhaWxlZChgJHt1cmx9IGNvdWxkIG5vdCBiZSBhdWRpdGVkOiBubyBwYWdlIGNvdWxkIGJlIGFuYWx5emVkYCk7XG4gICAgICByZXR1cm47XG4gICAgfVxuXG4gICAgY29uc3QgeyBpc3N1ZXMsIGlnbm9yZWQgfSA9IGFwcGx5SWdub3JlcyhyZXN1bHQuaXNzdWVzLCBzZXR0aW5ncy5pZ25vcmUpO1xuICAgIGNvbnN0IGRpZmYgPSBiYXNlbGluZSA/IGRpZmZJc3N1ZXMoYmFzZWxpbmUuaXNzdWVzLCBpc3N1ZXMpIDogdW5kZWZpbmVkO1xuICAgIGNvbnN0IGJhc2VsaW5lS2V5cyA9IGJhc2VsaW5lID8gbmV3IFNldChiYXNlbGluZS5pc3N1ZXMuZmxhdE1hcChpc3N1ZUtleXMpKSA6IHVuZGVmaW5lZDtcbiAgICBjb25zdCBpc05ldyA9IChpc3N1ZTogQXVkaXRJc3N1ZSkgPT4gIWJhc2VsaW5lS2V5cyB8fCBpc3N1ZUtleXMoaXNzdWUpLnNvbWUoayA9PiAhYmFzZWxpbmVLZXlzLmhhcyhrKSk7XG4gICAgY29uc3Qgc2NvcmVzID0geyAuLi4ocmVzdWx0LnByaW1hcnlSZXBvcnQuaGVhbHRoU2NvcmUgPz8ge30pLCBvdmVyYWxsOiByZXN1bHQuc2NvcmUgfTtcbiAgICBjb25zdCBnYXRlID0gZXZhbHVhdGVHYXRlKHNldHRpbmdzLnNwZWMsIGRpZmYgPyBkaWZmLmFkZGVkIDogaXNzdWVzLCBzY29yZXMsIHsgbmV3T25seTogISFkaWZmIH0pO1xuICAgIC8vIEEgcGFnZSB0aGF0IGNvdWxkbid0IGJlIGF1ZGl0ZWQgYWx3YXlzIGZhaWxzIC0gaXQgc2NvcmVzIDAgYW5kIGEgZ3JlZW4gY2hlY2sgd291bGQgc2F5XG4gICAgLy8gdGhlIHNpdGUgaXMgZmluZS5cbiAgICBpZiAocmVzdWx0LnBhZ2VGYWlsdXJlKSB7XG4gICAgICBnYXRlLnBhc3NlZCA9IGZhbHNlO1xuICAgICAgZ2F0ZS5mYWlsdXJlcy51bnNoaWZ0KGAke3VybH0gY291bGQgbm90IGJlIGF1ZGl0ZWQ6ICR7cmVzdWx0LnBhZ2VGYWlsdXJlLnRpdGxlfWApO1xuICAgIH1cbiAgICBjb25zdCBzdW1tYXJ5ID0gc3VtbWFyaXplKHVybCwgcmVzdWx0LCBpc3N1ZXMsIHtcbiAgICAgIGJhc2VsaW5lOiBiYXNlbGluZSAmJiBkaWZmID8geyBmaWxlOiBiYXNlbGluZS5maWxlLCBhZGRlZDogZGlmZi5hZGRlZCwgZml4ZWQ6IGRpZmYuZml4ZWQsIHVuY2hhbmdlZDogZGlmZi51bmNoYW5nZWQsIHNjb3JlQmVmb3JlOiBiYXNlbGluZS5zY29yZSB9IDogdW5kZWZpbmVkLFxuICAgICAgaWdub3JlZENvdW50OiBpZ25vcmVkLmxlbmd0aCxcbiAgICAgIGRpcjogaW5wdXRzLmRpciA/PyBzZXR0aW5ncy5jb25maWc/LmRpcixcbiAgICB9KTtcblxuICAgIGRlcHMuaW5mbyhgQXVkaXQgY29tcGxldGUuIFNjb3JlOiAke3N1bW1hcnkuc2NvcmV9LzEwMCwgSXNzdWVzOiAke3N1bW1hcnkuaXNzdWVzQ291bnR9LCBFcnJvcnM6ICR7c3VtbWFyeS5lcnJvcnNDb3VudH0ke2RpZmYgPyBgLCBOZXcgc2luY2UgYmFzZWxpbmU6ICR7ZGlmZi5hZGRlZC5sZW5ndGh9YCA6ICcnfWApO1xuXG4gICAgZGVwcy5zZXRPdXRwdXQoJ3Njb3JlJywgc3VtbWFyeS5zY29yZSk7XG4gICAgZGVwcy5zZXRPdXRwdXQoJ2lzc3Vlcy1jb3VudCcsIHN1bW1hcnkuaXNzdWVzQ291bnQpO1xuICAgIGRlcHMuc2V0T3V0cHV0KCdlcnJvcnMtY291bnQnLCBzdW1tYXJ5LmVycm9yc0NvdW50KTtcbiAgICBkZXBzLnNldE91dHB1dCgnd2FybmluZ3MtY291bnQnLCBzdW1tYXJ5Lndhcm5pbmdzQ291bnQpO1xuICAgIGRlcHMuc2V0T3V0cHV0KCduZXctaXNzdWVzLWNvdW50JywgZGlmZiA/IGRpZmYuYWRkZWQubGVuZ3RoIDogc3VtbWFyeS5pc3N1ZXNDb3VudCk7XG4gICAgZGVwcy5zZXRPdXRwdXQoJ2ZpeGVkLWlzc3Vlcy1jb3VudCcsIGRpZmYgPyBkaWZmLmZpeGVkLmxlbmd0aCA6IDApO1xuICAgIGRlcHMuc2V0T3V0cHV0KCdwYXNzZWQnLCBnYXRlLnBhc3NlZCk7XG4gICAgY29uc3QgcmVwb3J0ID0ge1xuICAgICAgdXJsLFxuICAgICAgdGltZXN0YW1wOiBzdGFydGVkQXQudG9JU09TdHJpbmcoKSxcbiAgICAgIHNjb3JlOiBzdW1tYXJ5LnNjb3JlLFxuICAgICAgcGFnZXNBdWRpdGVkOiByZXN1bHQucGFnZXNBdWRpdGVkLFxuICAgICAgcGFnZXM6IHJlc3VsdC5wYWdlcyxcbiAgICAgIGRpc2NvdmVyeTogcmVzdWx0LmRpc2NvdmVyeSxcbiAgICAgIGNoZWNrc1J1bjogcmVzdWx0LmNoZWNrc1J1bixcbiAgICAgIGNoZWNrc1Bhc3NlZDogcmVzdWx0LnByaW1hcnlSZXBvcnQuc3VtbWFyeT8ucGFzc2VkID8/IDAsXG4gICAgICBmcmFtZXdvcms6IHJlc3VsdC5mcmFtZXdvcmssXG4gICAgICAuLi4oc3VtbWFyeS5kaXIgJiYgeyBkaXI6IHN1bW1hcnkuZGlyIH0pLFxuICAgICAgLi4uKHNldHRpbmdzLmNvbmZpZ1BhdGggJiYgeyBjb25maWc6IHNldHRpbmdzLmNvbmZpZ1BhdGggfSksXG4gICAgICBpc3N1ZXMsXG4gICAgICAuLi4oaWdub3JlZC5sZW5ndGggPiAwICYmIHsgaWdub3JlZCB9KSxcbiAgICAgIC4uLihzdW1tYXJ5LmJhc2VsaW5lICYmIHsgYmFzZWxpbmU6IHN1bW1hcnkuYmFzZWxpbmUgfSksXG4gICAgICBoZWFsdGhTY29yZXM6IHJlc3VsdC5wcmltYXJ5UmVwb3J0LmhlYWx0aFNjb3JlLFxuICAgICAgLi4uKHJlc3VsdC5wYWdlRmFpbHVyZSAmJiB7IGVycm9yOiByZXN1bHQucGFnZUZhaWx1cmUudGl0bGUgfSksXG4gICAgICAuLi4oaXNHYXRlZChzZXR0aW5ncy5zcGVjKSAmJiB7IGdhdGUgfSksXG4gICAgICBleGl0Q29kZTogcmVzdWx0LnBhZ2VGYWlsdXJlID8gMyA6IGdhdGUucGFzc2VkID8gMCA6IDEsXG4gICAgfTtcbiAgICBkZXBzLnNldE91dHB1dCgncmVwb3J0LWpzb24nLCBKU09OLnN0cmluZ2lmeShyZXBvcnQpKTtcbiAgICBpZiAoaW5wdXRzLnJlcG9ydEZpbGUgJiYgZGVwcy53cml0ZUZpbGUpIHtcbiAgICAgIGNvbnN0IHBhdGggPSBpc0Fic29sdXRlKGlucHV0cy5yZXBvcnRGaWxlKSA/IGlucHV0cy5yZXBvcnRGaWxlIDogam9pbihjd2QsIGlucHV0cy5yZXBvcnRGaWxlKTtcbiAgICAgIGF3YWl0IGJlc3RFZmZvcnQoZGVwcywgYFdyaXRpbmcgJHtpbnB1dHMucmVwb3J0RmlsZX1gLCAoKSA9PiBkZXBzLndyaXRlRmlsZSEocGF0aCwgSlNPTi5zdHJpbmdpZnkocmVwb3J0LCBudWxsLCAyKSkpO1xuICAgICAgZGVwcy5zZXRPdXRwdXQoJ3JlcG9ydC1maWxlJywgcGF0aCk7XG4gICAgfVxuXG4gICAgLy8gRXZlcnl0aGluZyBiZWxvdyBpcyByZXBvcnRpbmcuIE5vbmUgb2YgaXQgbWF5IGNoYW5nZSB0aGUgb3V0Y29tZS5cbiAgICBhd2FpdCBiZXN0RWZmb3J0KGRlcHMsICdXcml0aW5nIHRoZSBqb2Igc3VtbWFyeScsICgpID0+IGRlcHMud3JpdGVKb2JTdW1tYXJ5KHN1bW1hcnksIGdhdGUpKTtcblxuICAgIGlmIChpbnB1dHMuYW5ub3RhdGlvbnMgJiYgZGVwcy5hbm5vdGF0ZSkge1xuICAgICAgLy8gV2l0aCBhIGJhc2VsaW5lLCB0aGUgbmV3IGZpbmRpbmdzOyBvdGhlcndpc2UgdGhlIGVycm9ycywgYW5kIHRoZSB3YXJuaW5ncyB3aGVuIHRoZVxuICAgICAgLy8gZ2F0ZSBjb3VudHMgdGhlbS4gVGVuIHBlciBsZXZlbDogR2l0SHViIHNob3dzIG5vIG1vcmUgdGhhbiB0aGF0IHBlciBzdGVwIGFueXdheS5cbiAgICAgIGNvbnN0IGNhbmRpZGF0ZXMgPSBkaWZmID8gZGlmZi5hZGRlZCA6IGlzc3Vlcy5maWx0ZXIoaSA9PiBpLnNldmVyaXR5ID09PSAnZXJyb3InIHx8IGkuc2V2ZXJpdHkgPT09ICdjcml0aWNhbCcgfHwgKHNldHRpbmdzLnNwZWMuZmFpbE9uICYmIHNldHRpbmdzLnNwZWMuZmFpbE9uICE9PSAnZXJyb3InICYmIGkuc2V2ZXJpdHkgPT09ICd3YXJuaW5nJykpO1xuICAgICAgY29uc3QgY291bnRzOiBSZWNvcmQ8QW5ub3RhdGlvbkxldmVsLCBudW1iZXI+ID0geyBlcnJvcjogMCwgd2FybmluZzogMCwgbm90aWNlOiAwIH07XG4gICAgICBhd2FpdCBiZXN0RWZmb3J0KGRlcHMsICdBbm5vdGF0aW5nIHRoZSBydW4nLCAoKSA9PiB7XG4gICAgICAgIGZvciAoY29uc3QgaXNzdWUgb2YgY2FuZGlkYXRlcykge1xuICAgICAgICAgIGNvbnN0IGxldmVsOiBBbm5vdGF0aW9uTGV2ZWwgPSBpc3N1ZS5zZXZlcml0eSA9PT0gJ2Vycm9yJyB8fCBpc3N1ZS5zZXZlcml0eSA9PT0gJ2NyaXRpY2FsJyA/ICdlcnJvcicgOiBpc3N1ZS5zZXZlcml0eSA9PT0gJ3dhcm5pbmcnID8gJ3dhcm5pbmcnIDogJ25vdGljZSc7XG4gICAgICAgICAgaWYgKGNvdW50c1tsZXZlbF0gPj0gTUFYX0FOTk9UQVRJT05TX1BFUl9MRVZFTCkgY29udGludWU7XG4gICAgICAgICAgY291bnRzW2xldmVsXSsrO1xuICAgICAgICAgIGNvbnN0IHBhZ2UgPSBpc3N1ZS5hZmZlY3RlZFVybHM/LlswXTtcbiAgICAgICAgICBjb25zdCBmaWxlID0gcGFnZSA/IHJlc3VsdC5maWxlcz8uW3BhZ2VdIDogdW5kZWZpbmVkO1xuICAgICAgICAgIGNvbnN0IHdoZXJlID0gcGFnZSAmJiAhZmlsZSA/IGAgKCR7cGFnZX0pYCA6ICcnO1xuICAgICAgICAgIGRlcHMuYW5ub3RhdGUhKGxldmVsLCBgJHtpc3N1ZS50aXRsZX0ke3doZXJlfTogJHtpc3N1ZS5ob3dUb0ZpeCB8fCBpc3N1ZS5kZXNjcmlwdGlvbn1gLCB7IHRpdGxlOiBgJHtpc3N1ZS5jb2RlfSR7aXNOZXcoaXNzdWUpICYmIGRpZmYgPyAnIChuZXcpJyA6ICcnfWAsIGZpbGUgfSk7XG4gICAgICAgIH1cbiAgICAgIH0pO1xuICAgIH1cblxuICAgIGlmIChkZXBzLnVwc2VydFBSQ29tbWVudCAmJiBzaG91bGRDb21tZW50KGlucHV0cy5jb21tZW50T25Qciwgc3VtbWFyeSwgZ2F0ZSkpIHtcbiAgICAgIGNvbnN0IHRva2VuID0gaW5wdXRzLmdpdGh1YlRva2VuIHx8IHByb2Nlc3MuZW52LkdJVEhVQl9UT0tFTiB8fCAnJztcbiAgICAgIGF3YWl0IGJlc3RFZmZvcnQoXG4gICAgICAgIGRlcHMsXG4gICAgICAgICdQb3N0aW5nIHRoZSBQUiBjb21tZW50IChmb3JrIFBScyBnZXQgYSByZWFkLW9ubHkgdG9rZW47IHRoZSB3b3JrZmxvdyBuZWVkcyBgcGVybWlzc2lvbnM6IHB1bGwtcmVxdWVzdHM6IHdyaXRlYCknLFxuICAgICAgICBhc3luYyAoKSA9PiB7XG4gICAgICAgICAgY29uc3Qgd2hhdCA9IGF3YWl0IGRlcHMudXBzZXJ0UFJDb21tZW50IShmb3JtYXRQUkNvbW1lbnQoc3VtbWFyeSwgZ2F0ZSksIHRva2VuKTtcbiAgICAgICAgICBkZXBzLmluZm8od2hhdCA9PT0gJ3VwZGF0ZWQnID8gJ1VwZGF0ZWQgdGhlIGF1ZGl0IGNvbW1lbnQgb24gdGhlIHB1bGwgcmVxdWVzdCcgOiAnUG9zdGVkIGF1ZGl0IHJlc3VsdHMgYXMgYSBQUiBjb21tZW50Jyk7XG4gICAgICAgIH0sXG4gICAgICApO1xuICAgIH1cblxuICAgIGNvbnN0IHNob3VsZEFsZXJ0ID0gKGlucHV0cy5hbGVydE9uLmluY2x1ZGVzKCdlcnJvcicpICYmIHN1bW1hcnkuZXJyb3JzQ291bnQgPiAwKVxuICAgICAgfHwgKGlucHV0cy5hbGVydE9uLmluY2x1ZGVzKCdmYWlsdXJlJykgJiYgIWdhdGUucGFzc2VkKTtcbiAgICBpZiAoc2hvdWxkQWxlcnQpIHtcbiAgICAgIGNvbnN0IHBheWxvYWQ6IEFsZXJ0UGF5bG9hZCA9IHtcbiAgICAgICAgdXJsLFxuICAgICAgICBzY29yZTogc3VtbWFyeS5zY29yZSxcbiAgICAgICAgaXNzdWVzRm91bmQ6IHN1bW1hcnkuaXNzdWVzQ291bnQsXG4gICAgICAgIGVycm9yQ291bnQ6IHN1bW1hcnkuZXJyb3JzQ291bnQsXG4gICAgICAgIGZhaWxlZDogIWdhdGUucGFzc2VkLFxuICAgICAgICBmYWlsdXJlczogZ2F0ZS5mYWlsdXJlcyxcbiAgICAgIH07XG4gICAgICBpZiAoaW5wdXRzLnNsYWNrV2ViaG9vaykge1xuICAgICAgICBhd2FpdCBiZXN0RWZmb3J0KGRlcHMsICdTbGFjayBhbGVydCcsICgpID0+IGRlcHMuc2VuZEFsZXJ0KCdzbGFjaycsIGlucHV0cy5zbGFja1dlYmhvb2shLCBwYXlsb2FkKSk7XG4gICAgICB9XG4gICAgICBpZiAoaW5wdXRzLmRpc2NvcmRXZWJob29rKSB7XG4gICAgICAgIGF3YWl0IGJlc3RFZmZvcnQoZGVwcywgJ0Rpc2NvcmQgYWxlcnQnLCAoKSA9PiBkZXBzLnNlbmRBbGVydCgnZGlzY29yZCcsIGlucHV0cy5kaXNjb3JkV2ViaG9vayEsIHBheWxvYWQpKTtcbiAgICAgIH1cbiAgICB9XG5cbiAgICBpZiAoIWdhdGUucGFzc2VkKSB7XG4gICAgICBkZXBzLnNldEZhaWxlZChnYXRlLmZhaWx1cmVzLmpvaW4oJzsgJykpO1xuICAgIH1cbiAgfSBjYXRjaCAoZXJyb3IpIHtcbiAgICBkZXBzLnNldEZhaWxlZChgQWN0aW9uIGZhaWxlZDogJHtlcnJvciBpbnN0YW5jZW9mIEVycm9yID8gZXJyb3IubWVzc2FnZSA6IFN0cmluZyhlcnJvcil9YCk7XG4gIH1cbn1cbiJdfQ==
 ;// CONCATENATED MODULE: ./src/index.ts
 /**
  * RankCLI GitHub Action - runs the RankCLI SEO audit on a URL or a build directory inside the
@@ -125507,6 +127078,6 @@ void runAction({
     },
     cwd: process.env.GITHUB_WORKSPACE || process.cwd(),
 });
-//# sourceMappingURL=data:application/json;base64,eyJ2ZXJzaW9uIjozLCJmaWxlIjoiIiwic291cmNlUm9vdCI6IiIsInNvdXJjZXMiOlsiZmlsZTovLy90bXAvY2xhdWRlLTEwMDAvLWhvbWUtYnNiLUNvZGUtcHJvZHVjdHMtcmFua2NsaS1kZXYvZmRhMjdiMzctZTYzNi00ODA5LWE1ZTYtOTZhMWY0MDhmY2NlL3NjcmF0Y2hwYWQvcmFua2NsaS1wdWJsaWMvcGFja2FnZXMvZ2l0aHViLWFjdGlvbi9zcmMvaW5kZXgudHMiXSwibmFtZXMiOltdLCJtYXBwaW5ncyI6IkFBQUE7Ozs7R0FJRztBQUVILE9BQU8sS0FBSyxJQUFJLE1BQU0sZUFBZSxDQUFDO0FBQ3RDLE9BQU8sS0FBSyxNQUFNLE1BQU0saUJBQWlCLENBQUM7QUFDMUMsT0FBTyxFQUFFLGFBQWEsRUFBRSxTQUFTLEVBQUUsTUFBTSxTQUFTLENBQUM7QUFDbkQsT0FBTyxFQUFFLE9BQU8sRUFBRSxNQUFNLFdBQVcsQ0FBQztBQUNwQyxPQUFPLEVBQUUsU0FBUyxFQUFFLGNBQWMsRUFBRSxnQkFBZ0IsRUFBa0QsTUFBTSx3QkFBd0IsQ0FBQztBQUNySSxPQUFPLEVBQUUsY0FBYyxFQUFFLFNBQVMsRUFBRSxNQUFNLGFBQWEsQ0FBQztBQUN4RCxPQUFPLEVBQUUsU0FBUyxFQUErQyxNQUFNLFVBQVUsQ0FBQztBQUVsRixNQUFNLE9BQU8sR0FBRyxPQUFPLENBQUMsR0FBRyxDQUFDLGVBQWUsSUFBSSwwQ0FBMEMsQ0FBQztBQUUxRiw2RkFBNkY7QUFDN0YsbUdBQW1HO0FBQ25HLEtBQUssTUFBTSxLQUFLLElBQUksQ0FBQyxJQUFJLENBQUMsUUFBUSxDQUFDLFNBQVMsQ0FBQyxFQUFFLElBQUksQ0FBQyxRQUFRLENBQUMsZUFBZSxDQUFDLEVBQUUsSUFBSSxDQUFDLFFBQVEsQ0FBQyxpQkFBaUIsQ0FBQyxFQUFFLE9BQU8sQ0FBQyxHQUFHLENBQUMsZUFBZSxDQUFDLEVBQUUsQ0FBQztJQUM5SSxJQUFJLEtBQUs7UUFBRSxJQUFJLENBQUMsU0FBUyxDQUFDLEtBQUssQ0FBQyxDQUFDO0FBQ25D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KlxuICogUmFua0NMSSBHaXRIdWIgQWN0aW9uIC0gcnVucyB0aGUgUmFua0NMSSBTRU8gYXVkaXQgb24gYSBVUkwgb3IgYSBidWlsZCBkaXJlY3RvcnkgaW5zaWRlIHRoZVxuICogcnVubmVyLCByZXBvcnRzIGl0IChqb2Igc3VtbWFyeSwgYW5ub3RhdGlvbnMsIG9uZSBQUiBjb21tZW50IGtlcHQgdXAgdG8gZGF0ZSwgU2xhY2svRGlzY29yZCksXG4gKiBhbmQgZmFpbHMgdGhlIHN0ZXAgb24gdGhlIGNvbmZpZ3VyZWQgZ2F0ZS4gU2VlIHJ1bi50cyBmb3IgdGhlIHJ1biBvcmRlci5cbiAqL1xuXG5pbXBvcnQgKiBhcyBjb3JlIGZyb20gJ0BhY3Rpb25zL2NvcmUnO1xuaW1wb3J0ICogYXMgZ2l0aHViIGZyb20gJ0BhY3Rpb25zL2dpdGh1Yic7XG5pbXBvcnQgeyB3cml0ZUZpbGVTeW5jLCBta2RpclN5bmMgfSBmcm9tICdub2RlOmZzJztcbmltcG9ydCB7IGRpcm5hbWUgfSBmcm9tICdub2RlOnBhdGgnO1xuaW1wb3J0IHsgYXVkaXRTaXRlLCBzZW5kU2xhY2tBbGVydCwgc2VuZERpc2NvcmRBbGVydCwgdHlwZSBBdWRpdEFsZXJ0UGF5bG9hZCwgdHlwZSBTaXRlQXVkaXRQcm9ncmVzcyB9IGZyb20gJ0ByYW5rY2xpL2FnZW50LXJ1bnRpbWUnO1xuaW1wb3J0IHsgQ09NTUVOVF9NQVJLRVIsIGlzc3VlTGluZSB9IGZyb20gJy4vYWN0aW9uLmpzJztcbmltcG9ydCB7IHJ1bkFjdGlvbiwgdHlwZSBBcGlWYWxpZGF0aW9uUmVzdWx0LCB0eXBlIEFsZXJ0UGF5bG9hZCB9IGZyb20gJy4vcnVuLmpzJztcblxuY29uc3QgQVBJX1VSTCA9IHByb2Nlc3MuZW52LlJBTktDTElfQVBJX1VSTCB8fCAnaHR0cHM6Ly9ic3BsamJ4d2JqaXF1ZWV5enlhdC5zdXBhYmFzZS5jbyc7XG5cbi8vIENyZWRlbnRpYWxzIHN0YXkgb3V0IG9mIHRoZSBsb2dzIGV2ZW4gd2hlbiBhIHdvcmtmbG93IHBhc3NlcyB0aGVtIGFzIHBsYWluIHRleHQgaW5zdGVhZCBvZlxuLy8gdGhyb3VnaCBzZWNyZXRzLiogKHdoaWNoIEdpdEh1YiBtYXNrcyBvbiBpdHMgb3duKS4gSGVhZGVyIHZhbHVlcyBhcmUgdG9rZW5zIG1vcmUgb2Z0ZW4gdGhhbiBub3QuXG5mb3IgKGNvbnN0IHZhbHVlIG9mIFtjb3JlLmdldElucHV0KCdhcGkta2V5JyksIGNvcmUuZ2V0SW5wdXQoJ3NsYWNrLXdlYmhvb2snKSwgY29yZS5nZXRJbnB1dCgnZGlzY29yZC13ZWJob29rJyksIHByb2Nlc3MuZW52LlJBTktDTElfQVBJX0tFWV0pIHtcbiAgaWYgKHZhbHVlKSBjb3JlLnNldFNlY3JldCh2YWx1ZSk7XG59XG5mb3IgKGNvbnN0IGxpbmUgb2YgY29yZS5nZXRJbnB1dCgnaGVhZGVycycpLnNwbGl0KCdcXG4nKSkge1xuICBjb25zdCB2YWx1ZSA9IGxpbmUuc2xpY2UobGluZS5pbmRleE9mKCc6JykgKyAxKS50cmltKCk7XG4gIGlmIChsaW5lLmluY2x1ZGVzKCc6JykgJiYgdmFsdWUubGVuZ3RoID49IDgpIGNvcmUuc2V0U2VjcmV0KHZhbHVlKTtcbn1cblxuYXN5bmMgZnVuY3Rpb24gdmFsaWRhdGVBcGlLZXkoYXBpS2V5OiBzdHJpbmcpOiBQcm9taXNlPEFwaVZhbGlkYXRpb25SZXN1bHQ+IHtcbiAgbGV0IHJlc3BvbnNlOiBSZXNwb25zZTtcbiAgdHJ5IHtcbiAgICByZXNwb25zZSA9IGF3YWl0IGZldGNoKGAke0FQSV9VUkx9L2Z1bmN0aW9ucy92MS92YWxpZGF0ZS1hcGkta2V5YCwge1xuICAgICAgbWV0aG9kOiAnUE9TVCcsXG4gICAgICBoZWFkZXJzOiB7XG4gICAgICAgICdDb250ZW50LVR5cGUnOiAnYXBwbGljYXRpb24vanNvbicsXG4gICAgICAgICdYLUFQSS1LZXknOiBhcGlLZXksXG4gICAgICAgICdYLUVuZHBvaW50JzogJ2dpdGh1Yi1hY3Rpb24nLFxuICAgICAgfSxcbiAgICB9KTtcbiAgfSBjYXRjaCAoZXJyb3IpIHtcbiAgICAvLyBDb3VsZG4ndCBhc2sgLSBub3QgZXZpZGVuY2UgdGhlIGtleSBpcyB3cm9uZy5cbiAgICByZXR1cm4geyB2YWxpZDogZmFsc2UsIGVycm9yQ29kZTogJ3VuYXZhaWxhYmxlJywgZXJyb3I6IGBjb3VsZCBub3QgcmVhY2ggUmFua0NMSSAoJHsoZXJyb3IgYXMgRXJyb3IpLm1lc3NhZ2V9KWAgfTtcbiAgfVxuXG4gIGNvbnN0IGRhdGEgPSBhd2FpdCByZXNwb25zZS5qc29uKCkuY2F0Y2goKCkgPT4gKHt9KSkgYXMge1xuICAgIGVycm9yPzogc3RyaW5nO1xuICAgIHRpZXI/OiBzdHJpbmc7XG4gICAgbmV4dF9hbGxvd2VkX2F0Pzogc3RyaW5nO1xuICAgIHJlc2V0c19hdD86IHN0cmluZztcbiAgICB1cGdyYWRlX3VybD86IHN0cmluZztcbiAgICBzdWJzY3JpcHRpb24/OiB7IHBsYW5JZD86IHN0cmluZyB9O1xuICAgIHJhdGVMaW1pdD86IHsgbGltaXQ6IG51bWJlcjsgcmVtYWluaW5nOiBudW1iZXI7IHJlc2V0c0F0OiBzdHJpbmcgfTtcbiAgfTtcblxuICBpZiAocmVzcG9uc2Uub2spIHtcbiAgICByZXR1cm4geyB2YWxpZDogdHJ1ZSwgdGllcjogZGF0YS5zdWJzY3JpcHRpb24/LnBsYW5JZCwgcmF0ZUxpbWl0OiBkYXRhLnJhdGVMaW1pdCB9O1xuICB9XG4gIGlmIChyZXNwb25zZS5zdGF0dXMgPT09IDQyOSkge1xuICAgIGNvbnN0IHNjaGVkdWxlID0gZGF0YS5lcnJvciA9PT0gJ3NjaGVkdWxlX2V4Y2VlZGVkJztcbiAgICByZXR1cm4ge1xuICAgICAgdmFsaWQ6IGZhbHNlLFxuICAgICAgZXJyb3JDb2RlOiBzY2hlZHVsZSA/ICdzY2hlZHVsZV9leGNlZWRlZCcgOiAncmF0ZV9saW1pdGVkJyxcbiAgICAgIGVycm9yOiBzY2hlZHVsZSA/ICdzY2hlZHVsZWQtYXVkaXQgbGltaXQgcmVhY2hlZCcgOiAnZGFpbHkgQVBJIHJlcXVlc3QgbGltaXQgcmVhY2hlZCcsXG4gICAgICB0aWVyOiBkYXRhLnRpZXIsXG4gICAgICBuZXh0QWxsb3dlZEF0OiBzY2hlZHVsZSA/IGRhdGEubmV4dF9hbGxvd2VkX2F0IDogZGF0YS5yZXNldHNfYXQsXG4gICAgICB1cGdyYWRlVXJsOiBkYXRhLnVwZ3JhZGVfdXJsLFxuICAgIH07XG4gIH1cbiAgaWYgKHJlc3BvbnNlLnN0YXR1cyA9PT0gNDAzKSB7XG4gICAgcmV0dXJuIHsgdmFsaWQ6IGZhbHNlLCBlcnJvckNvZGU6ICdub19hY2Nlc3MnLCBlcnJvcjogZGF0YS5lcnJvciB8fCAnbm8gQVBJIGFjY2VzcyBvbiB0aGlzIHBsYW4nLCB1cGdyYWRlVXJsOiBkYXRhLnVwZ3JhZGVfdXJsIH07XG4gIH1cbiAgaWYgKHJlc3BvbnNlLnN0YXR1cyA9PT0gNDAxKSB7XG4gICAgcmV0dXJuIHsgdmFsaWQ6IGZhbHNlLCBlcnJvckNvZGU6ICdpbnZhbGlkX2tleScsIGVycm9yOiBkYXRhLmVycm9yIHx8ICdpbnZhbGlkIEFQSSBrZXknIH07XG4gIH1cbiAgcmV0dXJuIHsgdmFsaWQ6IGZhbHNlLCBlcnJvckNvZGU6ICd1bmF2YWlsYWJsZScsIGVycm9yOiBkYXRhLmVycm9yIHx8IGBSYW5rQ0xJIGFuc3dlcmVkIEhUVFAgJHtyZXNwb25zZS5zdGF0dXN9YCB9O1xufVxuXG5jb25zdCBwdWxsUmVxdWVzdCA9IGdpdGh1Yi5jb250ZXh0LnBheWxvYWQucHVsbF9yZXF1ZXN0O1xuXG5jb25zdCBsb2dQcm9ncmVzcyA9IChldmVudDogU2l0ZUF1ZGl0UHJvZ3Jlc3MpID0+IHtcbiAgaWYgKGV2ZW50LnBoYXNlID09PSAnZGlzY292ZXJ5JyAmJiBldmVudC5zdGF0dXMgPT09ICdkb25lJykge1xuICAgIGNvcmUuaW5mbyhgRGlzY292ZXJlZCAke2V2ZW50LnBhZ2VzfSBwYWdlJHtldmVudC5wYWdlcyA9PT0gMSA/ICcnIDogJ3MnfSB0byBhdWRpdCR7ZXZlbnQuc291cmNlID09PSAnc2l0ZW1hcCcgPyAnIHZpYSB0aGUgc2l0ZW1hcCcgOiBldmVudC5zb3VyY2UgPT09ICdsaW5rcycgPyAnIHZpYSBob21lcGFnZSBsaW5rcycgOiAnJ30ke2V2ZW50LmZyYW1ld29yayA/IGAgKCR7ZXZlbnQuZnJhbWV3b3JrfSlgIDogJyd9YCk7XG4gIH0gZWxzZSBpZiAoZXZlbnQucGhhc2UgPT09ICdhdWRpdCcgJiYgZXZlbnQuc3RhdHVzID09PSAnZG9uZScpIHtcbiAgICBjb3JlLmluZm8oYEF1ZGl0ZWQgJHtldmVudC5hdWRpdGVkfS8ke2V2ZW50LnRvdGFsfSBwYWdlJHtldmVudC50b3RhbCA9PT0gMSA/ICcnIDogJ3MnfSBpbiAke2V2ZW50Lm1zfW1zYCk7XG4gIH1cbn07XG5cbnZvaWQgcnVuQWN0aW9uKHtcbiAgZ2V0SW5wdXQ6IChuYW1lKSA9PiBjb3JlLmdldElucHV0KG5hbWUpLFxuICBpbmZvOiAobWVzc2FnZSkgPT4gY29yZS5pbmZvKG1lc3NhZ2UpLFxuICB3YXJuaW5nOiAobWVzc2FnZSkgPT4gY29yZS53YXJuaW5nKG1lc3NhZ2UpLFxuICBzZXRPdXRwdXQ6IChuYW1lLCB2YWx1ZSkgPT4gY29yZS5zZXRPdXRwdXQobmFtZSwgdmFsdWUpLFxuICBzZXRGYWlsZWQ6IChtZXNzYWdlKSA9PiBjb3JlLnNldEZhaWxlZChtZXNzYWdlKSxcbiAgdmFsaWRhdGVBcGlLZXksXG4gIHJ1bkF1ZGl0OiAoc2V0dGluZ3MpID0+IGF1ZGl0U2l0ZSh7XG4gICAgdXJsOiBzZXR0aW5ncy51cmwsXG4gICAgbWF4UGFnZXM6IHNldHRpbmdzLm1heFBhZ2VzLFxuICAgIGNoZWNrTGlua3M6IHNldHRpbmdzLmNoZWNrTGlua3MsXG4gICAgZGlyOiBzZXR0aW5ncy5kaXIsXG4gICAgaGVhZGVyczogc2V0dGluZ3MuaGVhZGVycyxcbiAgICByZWxhdGl2ZVRvOiBwcm9jZXNzLmVudi5HSVRIVUJfV09SS1NQQUNFIHx8IHByb2Nlc3MuY3dkKCksXG4gICAgb25Qcm9ncmVzczogbG9nUHJvZ3Jlc3MsXG4gIH0pLFxuICB3cml0ZUpvYlN1bW1hcnk6IGFzeW5jIChzdW1tYXJ5LCBnYXRlKSA9PiB7XG4gICAgY29uc3QgcyA9IGNvcmUuc3VtbWFyeVxuICAgICAgLmFkZEhlYWRpbmcoZ2F0ZS5wYXNzZWQgPyAnU0VPIGNoZWNrIHBhc3NlZCcgOiAnU0VPIGNoZWNrIGZhaWxlZCcsIDIpXG4gICAgICAuYWRkUmF3KGdhdGUucGFzc2VkID8gJ+KchSBQYXNzZWQnIDogYOKdjCAke2dhdGUuZmFpbHVyZXMuam9pbignOyAnKX1gLCB0cnVlKVxuICAgICAgLmFkZFRhYmxlKFtcbiAgICAgICAgW3sgZGF0YTogJ01ldHJpYycsIGhlYWRlcjogdHJ1ZSB9LCB7IGRhdGE6ICdWYWx1ZScsIGhlYWRlcjogdHJ1ZSB9XSxcbiAgICAgICAgWydVUkwnLCBzdW1tYXJ5LnVybF0sXG4gICAgICAgIFsnU2NvcmUnLCBgJHtzdW1tYXJ5LnNjb3JlfS8xMDAke3N1bW1hcnkuYmFzZWxpbmU/LnNjb3JlQmVmb3JlICE9PSB1bmRlZmluZWQgPyBgIChiYXNlbGluZSAke3N1bW1hcnkuYmFzZWxpbmUuc2NvcmVCZWZvcmV9KWAgOiAnJ31gXSxcbiAgICAgICAgWydQYWdlcyBhdWRpdGVkJywgU3RyaW5nKHN1bW1hcnkucGFnZXNBdWRpdGVkKV0sXG4gICAgICAgIFsnSXNzdWVzJywgYCR7c3VtbWFyeS5pc3N1ZXNDb3VudH0ke3N1bW1hcnkuaWdub3JlZENvdW50ID8gYCAoJHtzdW1tYXJ5Lmlnbm9yZWRDb3VudH0gaWdub3JlZClgIDogJyd9YF0sXG4gICAgICAgIFsnRXJyb3JzJywgU3RyaW5nKHN1bW1hcnkuZXJyb3JzQ291bnQpXSxcbiAgICAgICAgWydXYXJuaW5ncycsIFN0cmluZyhzdW1tYXJ5Lndhcm5pbmdzQ291bnQpXSxcbiAgICAgICAgLi4uKHN1bW1hcnkuYmFzZWxpbmUgPyBbWydOZXcgc2luY2UgYmFzZWxpbmUnLCBTdHJpbmcoc3VtbWFyeS5iYXNlbGluZS5hZGRlZC5sZW5ndGgpXSwgWydGaXhlZCBzaW5jZSBiYXNlbGluZScsIFN0cmluZyhzdW1tYXJ5LmJhc2VsaW5lLmZpeGVkLmxlbmd0aCldXSA6IFtdKSxcbiAgICAgIF0pO1xuICAgIGlmIChzdW1tYXJ5LmJhc2VsaW5lICYmIHN1bW1hcnkuYmFzZWxpbmUuYWRkZWQubGVuZ3RoID4gMCkge1xuICAgICAgcy5hZGRIZWFkaW5nKCdOZXcgZmluZGluZ3MnLCAzKS5hZGRSYXcoc3VtbWFyeS5iYXNlbGluZS5hZGRlZC5zbGljZSgwLCAyMCkubWFwKGlzc3VlTGluZSkuam9pbignXFxuJyksIHRydWUpO1xuICAgIH1cbiAgICBzLmFkZExpbmsoJ1Bvd2VyZWQgYnkgUmFua0NMSScsICdodHRwczovL3JhbmtjbGkuZGV2Jyk7XG4gICAgYXdhaXQgcy53cml0ZSgpO1xuICB9LFxuICBhbm5vdGF0ZTogKGxldmVsLCBtZXNzYWdlLCBwcm9wZXJ0aWVzKSA9PiB7XG4gICAgY29uc3QgcHJvcHMgPSB7IHRpdGxlOiBwcm9wZXJ0aWVzLnRpdGxlLCAuLi4ocHJvcGVydGllcy5maWxlICYmIHsgZmlsZTogcHJvcGVydGllcy5maWxlLCBzdGFydExpbmU6IDEgfSkgfTtcbiAgICBpZiAobGV2ZWwgPT09ICdlcnJvcicpIGNvcmUuZXJyb3IobWVzc2FnZSwgcHJvcHMpO1xuICAgIGVsc2UgaWYgKGxldmVsID09PSAnd2FybmluZycpIGNvcmUud2FybmluZyhtZXNzYWdlLCBwcm9wcyk7XG4gICAgZWxzZSBjb3JlLm5vdGljZShtZXNzYWdlLCBwcm9wcyk7XG4gIH0sXG4gIHVwc2VydFBSQ29tbWVudDogcHVsbFJlcXVlc3RcbiAgICA/IGFzeW5jIChib2R5LCB0b2tlbikgPT4ge1xuICAgICAgICBjb25zdCBvY3Rva2l0ID0gZ2l0aHViLmdldE9jdG9raXQodG9rZW4pO1xuICAgICAgICBjb25zdCB7IG93bmVyLCByZXBvIH0gPSBnaXRodWIuY29udGV4dC5yZXBvO1xuICAgICAgICBjb25zdCBleGlzdGluZyA9IGF3YWl0IG9jdG9raXQucGFnaW5hdGUob2N0b2tpdC5yZXN0Lmlzc3Vlcy5saXN0Q29tbWVudHMsIHsgb3duZXIsIHJlcG8sIGlzc3VlX251bWJlcjogcHVsbFJlcXVlc3QubnVtYmVyLCBwZXJfcGFnZTogMTAwIH0pO1xuICAgICAgICBjb25zdCBtaW5lID0gZXhpc3RpbmcuZmluZChjID0+IGMuYm9keT8uc3RhcnRzV2l0aChDT01NRU5UX01BUktFUikpO1xuICAgICAgICBpZiAobWluZSkge1xuICAgICAgICAgIGF3YWl0IG9jdG9raXQucmVzdC5pc3N1ZXMudXBkYXRlQ29tbWVudCh7IG93bmVyLCByZXBvLCBjb21tZW50X2lkOiBtaW5lLmlkLCBib2R5IH0pO1xuICAgICAgICAgIHJldHVybiAndXBkYXRlZCc7XG4gICAgICAgIH1cbiAgICAgICAgYXdhaXQgb2N0b2tpdC5yZXN0Lmlzc3Vlcy5jcmVhdGVDb21tZW50KHsgb3duZXIsIHJlcG8sIGlzc3VlX251bWJlcjogcHVsbFJlcXVlc3QubnVtYmVyLCBib2R5IH0pO1xuICAgICAgICByZXR1cm4gJ2NyZWF0ZWQnO1xuICAgICAgfVxuICAgIDogdW5kZWZpbmVkLFxuICB3cml0ZUZpbGU6IChwYXRoLCBjb250ZW50KSA9PiB7XG4gICAgbWtkaXJTeW5jKGRpcm5hbWUocGF0aCksIHsgcmVjdXJzaXZlOiB0cnVlIH0pO1xuICAgIHdyaXRlRmlsZVN5bmMocGF0aCwgY29udGVudCk7XG4gIH0sXG4gIHNlbmRBbGVydDogYXN5bmMgKGNoYW5uZWwsIHdlYmhvb2tVcmwsIHBheWxvYWQ6IEFsZXJ0UGF5bG9hZCkgPT4ge1xuICAgIGNvbnN0IGFsZXJ0OiBBdWRpdEFsZXJ0UGF5bG9hZCA9IHtcbiAgICAgIHByb2plY3RJZDogYCR7Z2l0aHViLmNvbnRleHQucmVwby5vd25lcn0vJHtnaXRodWIuY29udGV4dC5yZXBvLnJlcG99YCxcbiAgICAgIHByb2plY3ROYW1lOiBnaXRodWIuY29udGV4dC5yZXBvLnJlcG8sXG4gICAgICB1cmw6IHBheWxvYWQudXJsLFxuICAgICAgc2NvcmU6IHBheWxvYWQuc2NvcmUsXG4gICAgICBpc3N1ZXNGb3VuZDogcGF5bG9hZC5pc3N1ZXNGb3VuZCxcbiAgICAgIGVycm9yQ291bnQ6IHBheWxvYWQuZXJyb3JDb3VudCxcbiAgICAgIHRpbWVzdGFtcDogbmV3IERhdGUoKS50b0lTT1N0cmluZygpLFxuICAgIH07XG4gICAgY29uc3Qgc2VuZCA9IGNoYW5uZWwgPT09ICdzbGFjaycgPyBzZW5kU2xhY2tBbGVydCA6IHNlbmREaXNjb3JkQWxlcnQ7XG4gICAgY29uc3QgcmVzdWx0ID0gYXdhaXQgc2VuZCh3ZWJob29rVXJsLCAnZXJyb3InLCBhbGVydCk7XG4gICAgaWYgKCFyZXN1bHQuc3VjY2VzcykgdGhyb3cgbmV3IEVycm9yKHJlc3VsdC5lcnJvciB8fCBgJHtjaGFubmVsfSB3ZWJob29rIGZhaWxlZGApO1xuICB9LFxuICBjd2Q6IHByb2Nlc3MuZW52LkdJVEhVQl9XT1JLU1BBQ0UgfHwgcHJvY2Vzcy5jd2QoKSxcbn0pO1xuIl19
+//# sourceMappingURL=data:application/json;base64,eyJ2ZXJzaW9uIjozLCJmaWxlIjoiIiwic291cmNlUm9vdCI6IiIsInNvdXJjZXMiOlsiZmlsZTovLy9ob21lL2JzYi9Db2RlL3Byb2R1Y3RzL3JhbmtjbGktdjA2Ni9wYWNrYWdlcy9naXRodWItYWN0aW9uL3NyYy9pbmRleC50cyJdLCJuYW1lcyI6W10sIm1hcHBpbmdzIjoiQUFBQTs7OztHQUlHO0FBRUgsT0FBTyxLQUFLLElBQUksTUFBTSxlQUFlLENBQUM7QUFDdEMsT0FBTyxLQUFLLE1BQU0sTUFBTSxpQkFBaUIsQ0FBQztBQUMxQyxPQUFPLEVBQUUsYUFBYSxFQUFFLFNBQVMsRUFBRSxNQUFNLFNBQVMsQ0FBQztBQUNuRCxPQUFPLEVBQUUsT0FBTyxFQUFFLE1BQU0sV0FBVyxDQUFDO0FBQ3BDLE9BQU8sRUFBRSxTQUFTLEVBQUUsY0FBYyxFQUFFLGdCQUFnQixFQUFrRCxNQUFNLHdCQUF3QixDQUFDO0FBQ3JJLE9BQU8sRUFBRSxjQUFjLEVBQUUsU0FBUyxFQUFFLE1BQU0sYUFBYSxDQUFDO0FBQ3hELE9BQU8sRUFBRSxTQUFTLEVBQStDLE1BQU0sVUFBVSxDQUFDO0FBRWxGLE1BQU0sT0FBTyxHQUFHLE9BQU8sQ0FBQyxHQUFHLENBQUMsZUFBZSxJQUFJLDBDQUEwQyxDQUFDO0FBRTFGLDZGQUE2RjtBQUM3RixtR0FBbUc7QUFDbkcsS0FBSyxNQUFNLEtBQUssSUFBSSxDQUFDLElBQUksQ0FBQyxRQUFRLENBQUMsU0FBUyxDQUFDLEVBQUUsSUFBSSxDQUFDLFFBQVEsQ0FBQyxlQUFlLENBQUMsRUFBRSxJQUFJLENBQUMsUUFBUSxDQUFDLGlCQUFpQixDQUFDLEVBQUUsT0FBTyxDQUFDLEdBQUcsQ0FBQyxlQUFlLENBQUMsRUFBRSxDQUFDO0lBQzlJLElBQUksS0FBSztRQUFFLElBQUksQ0FBQyxTQUFTLENBQUMsS0FBSyxDQUFDLENBQUM7QUFDbkMsQ0FBQztBQUNELEtBQUssTUFBTSxJQUFJLElBQUksSUFBSSxDQUFDLFFBQVEsQ0FBQyxTQUFTLENBQUMsQ0FBQyxLQUFLLENBQUMsSUFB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SSxFQUFFLE9BQU8sQ0FBQyxDQUFDO0lBQy9CLENBQUM7SUFDRCxTQUFTLEVBQUUsS0FBSyxFQUFFLE9BQU8sRUFBRSxVQUFVLEVBQUUsT0FBcUIsRUFBRSxFQUFFO1FBQzlELE1BQU0sS0FBSyxHQUFzQjtZQUMvQixTQUFTLEVBQUUsR0FBRyxNQUFNLENBQUMsT0FBTyxDQUFDLElBQUksQ0FBQyxLQUFLLElBQUksTUFBTSxDQUFDLE9BQU8sQ0FBQyxJQUFJLENBQUMsSUFBSSxFQUFFO1lBQ3JFLFdBQVcsRUFBRSxNQUFNLENBQUMsT0FBTyxDQUFDLElBQUksQ0FBQyxJQUFJO1lBQ3JDLEdBQUcsRUFBRSxPQUFPLENBQUMsR0FBRztZQUNoQixLQUFLLEVBQUUsT0FBTyxDQUFDLEtBQUs7WUFDcEIsV0FBVyxFQUFFLE9BQU8sQ0FBQyxXQUFXO1lBQ2hDLFVBQVUsRUFBRSxPQUFPLENBQUMsVUFBVTtZQUM5QixTQUFTLEVBQUUsSUFBSSxJQUFJLEVBQUUsQ0FBQyxXQUFXLEVBQUU7U0FDcEMsQ0FBQztRQUNGLE1BQU0sSUFBSSxHQUFHLE9BQU8sS0FBSyxPQUFPLENBQUMsQ0FBQyxDQUFDLGNBQWMsQ0FBQyxDQUFDLENBQUMsZ0JBQWdCLENBQUM7UUFDckUsTUFBTSxNQUFNLEdBQUcsTUFBTSxJQUFJLENBQUMsVUFBVSxFQUFFLE9BQU8sRUFBRSxLQUFLLENBQUMsQ0FBQztRQUN0RCxJQUFJLENBQUMsTUFBTSxDQUFDLE9BQU87WUFBRSxNQUFNLElBQUksS0FBSyxDQUFDLE1BQU0sQ0FBQyxLQUFLLElBQUksR0FBRyxPQUFPLGlCQUFpQixDQUFDLENBQUM7SUFDcEYsQ0FBQztJQUNELEdBQUcsRUFBRSxPQUFPLENBQUMsR0FBRyxDQUFDLGdCQUFnQixJQUFJLE9BQU8sQ0FBQyxHQUFHLEVBQUU7Q0FDbkQsQ0FBQyxDQUFDIiwic291cmNlc0NvbnRlbnQiOlsiLyoqXG4gKiBSYW5rQ0xJIEdpdEh1YiBBY3Rpb24gLSBydW5zIHRoZSBSYW5rQ0xJIFNFTyBhdWRpdCBvbiBhIFVSTCBvciBhIGJ1aWxkIGRpcmVjdG9yeSBpbnNpZGUgdGhlXG4gKiBydW5uZXIsIHJlcG9ydHMgaXQgKGpvYiBzdW1tYXJ5LCBhbm5vdGF0aW9ucywgb25lIFBSIGNvbW1lbnQga2VwdCB1cCB0byBkYXRlLCBTbGFjay9EaXNjb3JkKSxcbiAqIGFuZCBmYWlscyB0aGUgc3RlcCBvbiB0aGUgY29uZmlndXJlZCBnYXRlLiBTZWUgcnVuLnRzIGZvciB0aGUgcnVuIG9yZGVyLlxuICovXG5cbmltcG9ydCAqIGFzIGNvcmUgZnJvbSAnQGFjdGlvbnMvY29yZSc7XG5pbXBvcnQgKiBhcyBnaXRodWIgZnJvbSAnQGFjdGlvbnMvZ2l0aHViJztcbmltcG9ydCB7IHdyaXRlRmlsZVN5bmMsIG1rZGlyU3luYyB9IGZyb20gJ25vZGU6ZnMnO1xuaW1wb3J0IHsgZGlybmFtZSB9IGZyb20gJ25vZGU6cGF0aCc7XG5pbXBvcnQgeyBhdWRpdFNpdGUsIHNlbmRTbGFja0FsZXJ0LCBzZW5kRGlzY29yZEFsZXJ0LCB0eXBlIEF1ZGl0QWxlcnRQYXlsb2FkLCB0eXBlIFNpdGVBdWRpdFByb2dyZXNzIH0gZnJvbSAnQHJhbmtjbGkvYWdlbnQtcnVudGltZSc7XG5pbXBvcnQgeyBDT01NRU5UX01BUktFUiwgaXNzdWVMaW5lIH0gZnJvbSAnLi9hY3Rpb24uanMnO1xuaW1wb3J0IHsgcnVuQWN0aW9uLCB0eXBlIEFwaVZhbGlkYXRpb25SZXN1bHQsIHR5cGUgQWxlcnRQYXlsb2FkIH0gZnJvbSAnLi9ydW4uanMnO1xuXG5jb25zdCBBUElfVVJMID0gcHJvY2Vzcy5lbnYuUkFOS0NMSV9BUElfVVJMIHx8ICdodHRwczovL2JzcGxqYnh3YmppcXVlZXl6eWF0LnN1cGFiYXNlLmNvJztcblxuLy8gQ3JlZGVudGlhbHMgc3RheSBvdXQgb2YgdGhlIGxvZ3MgZXZlbiB3aGVuIGEgd29ya2Zsb3cgcGFzc2VzIHRoZW0gYXMgcGxhaW4gdGV4dCBpbnN0ZWFkIG9mXG4vLyB0aHJvdWdoIHNlY3JldHMuKiAod2hpY2ggR2l0SHViIG1hc2tzIG9uIGl0cyBvd24pLiBIZWFkZXIgdmFsdWVzIGFyZSB0b2tlbnMgbW9yZSBvZnRlbiB0aGFuIG5vdC5cbmZvciAoY29uc3QgdmFsdWUgb2YgW2NvcmUuZ2V0SW5wdXQoJ2FwaS1rZXknKSwgY29yZS5nZXRJbnB1dCgnc2xhY2std2ViaG9vaycpLCBjb3JlLmdldElucHV0KCdkaXNjb3JkLXdlYmhvb2snKSwgcHJvY2Vzcy5lbnYuUkFOS0NMSV9BUElfS0VZXSkge1xuICBpZiAodmFsdWUpIGNvcmUuc2V0U2VjcmV0KHZhbHVlKTtcbn1cbmZvciAoY29uc3QgbGluZSBvZiBjb3JlLmdldElucHV0KCdoZWFkZXJzJykuc3BsaXQoJ1xcbicpKSB7XG4gIGNvbnN0IHZhbHVlID0gbGluZS5zbGljZShsaW5lLmluZGV4T2YoJzonKSArIDEpLnRyaW0oKTtcbiAgaWYgKGxpbmUuaW5jbHVkZXMoJzonKSAmJiB2YWx1ZS5sZW5ndGggPj0gOCkgY29yZS5zZXRTZWNyZXQodmFsdWUpO1xufVxuXG5hc3luYyBmdW5jdGlvbiB2YWxpZGF0ZUFwaUtleShhcGlLZXk6IHN0cmluZyk6IFByb21pc2U8QXBpVmFsaWRhdGlvblJlc3VsdD4ge1xuICBsZXQgcmVzcG9uc2U6IFJlc3BvbnNlO1xuICB0cnkge1xuICAgIHJlc3BvbnNlID0gYXdhaXQgZmV0Y2goYCR7QVBJX1VSTH0vZnVuY3Rpb25zL3YxL3ZhbGlkYXRlLWFwaS1rZXlgLCB7XG4gICAgICBtZXRob2Q6ICdQT1NUJyxcbiAgICAgIGhlYWRlcnM6IHtcbiAgICAgICAgJ0NvbnRlbnQtVHlwZSc6ICdhcHBsaWNhdGlvbi9qc29uJyxcbiAgICAgICAgJ1gtQVBJLUtleSc6IGFwaUtleSxcbiAgICAgICAgJ1gtRW5kcG9pbnQnOiAnZ2l0aHViLWFjdGlvbicsXG4gICAgICB9LFxuICAgIH0pO1xuICB9IGNhdGNoIChlcnJvcikge1xuICAgIC8vIENvdWxkbid0IGFzayAtIG5vdCBldmlkZW5jZSB0aGUga2V5IGlzIHdyb25nLlxuICAgIHJldHVybiB7IHZhbGlkOiBmYWxzZSwgZXJyb3JDb2RlOiAndW5hdmFpbGFibGUnLCBlcnJvcjogYGNvdWxkIG5vdCByZWFjaCBSYW5rQ0xJICgkeyhlcnJvciBhcyBFcnJvcikubWVzc2FnZX0pYCB9O1xuICB9XG5cbiAgY29uc3QgZGF0YSA9IGF3YWl0IHJlc3BvbnNlLmpzb24oKS5jYXRjaCgoKSA9PiAoe30pKSBhcyB7XG4gICAgZXJyb3I/OiBzdHJpbmc7XG4gICAgdGllcj86IHN0cmluZztcbiAgICBuZXh0X2FsbG93ZWRfYXQ/OiBzdHJpbmc7XG4gICAgcmVzZXRzX2F0Pzogc3RyaW5nO1xuICAgIHVwZ3JhZGVfdXJsPzogc3RyaW5nO1xuICAgIHN1YnNjcmlwdGlvbj86IHsgcGxhbklkPzogc3RyaW5nIH07XG4gICAgcmF0ZUxpbWl0PzogeyBsaW1pdDogbnVtYmVyOyByZW1haW5pbmc6IG51bWJlcjsgcmVzZXRzQXQ6IHN0cmluZyB9O1xuICB9O1xuXG4gIGlmIChyZXNwb25zZS5vaykge1xuICAgIHJldHVybiB7IHZhbGlkOiB0cnVlLCB0aWVyOiBkYXRhLnN1YnNjcmlwdGlvbj8ucGxhbklkLCByYXRlTGltaXQ6IGRhdGEucmF0ZUxpbWl0IH07XG4gIH1cbiAgaWYgKHJlc3BvbnNlLnN0YXR1cyA9PT0gNDI5KSB7XG4gICAgY29uc3Qgc2NoZWR1bGUgPSBkYXRhLmVycm9yID09PSAnc2NoZWR1bGVfZXhjZWVkZWQnO1xuICAgIHJldHVybiB7XG4gICAgICB2YWxpZDogZmFsc2UsXG4gICAgICBlcnJvckNvZGU6IHNjaGVkdWxlID8gJ3NjaGVkdWxlX2V4Y2VlZGVkJyA6ICdyYXRlX2xpbWl0ZWQnLFxuICAgICAgZXJyb3I6IHNjaGVkdWxlID8gJ3NjaGVkdWxlZC1hdWRpdCBsaW1pdCByZWFjaGVkJyA6ICdkYWlseSBBUEkgcmVxdWVzdCBsaW1pdCByZWFjaGVkJyxcbiAgICAgIHRpZXI6IGRhdGEudGllcixcbiAgICAgIG5leHRBbGxvd2VkQXQ6IHNjaGVkdWxlID8gZGF0YS5uZXh0X2FsbG93ZWRfYXQgOiBkYXRhLnJlc2V0c19hdCxcbiAgICAgIHVwZ3JhZGVVcmw6IGRhdGEudXBncmFkZV91cmwsXG4gICAgfTtcbiAgfVxuICBpZiAocmVzcG9uc2Uuc3RhdHVzID09PSA0MDMpIHtcbiAgICByZXR1cm4geyB2YWxpZDogZmFsc2UsIGVycm9yQ29kZTogJ25vX2FjY2VzcycsIGVycm9yOiBkYXRhLmVycm9yIHx8ICdubyBBUEkgYWNjZXNzIG9uIHRoaXMgcGxhbicsIHVwZ3JhZGVVcmw6IGRhdGEudXBncmFkZV91cmwgfTtcbiAgfVxuICBpZiAocmVzcG9uc2Uuc3RhdHVzID09PSA0MDEpIHtcbiAgICByZXR1cm4geyB2YWxpZDogZmFsc2UsIGVycm9yQ29kZTogJ2ludmFsaWRfa2V5JywgZXJyb3I6IGRhdGEuZXJyb3IgfHwgJ2ludmFsaWQgQVBJIGtleScgfTtcbiAgfVxuICByZXR1cm4geyB2YWxpZDogZmFsc2UsIGVycm9yQ29kZTogJ3VuYXZhaWxhYmxlJywgZXJyb3I6IGRhdGEuZXJyb3IgfHwgYFJhbmtDTEkgYW5zd2VyZWQgSFRUUCAke3Jlc3BvbnNlLnN0YXR1c31gIH07XG59XG5cbmNvbnN0IHB1bGxSZXF1ZXN0ID0gZ2l0aHViLmNvbnRleHQucGF5bG9hZC5wdWxsX3JlcXVlc3Q7XG5cbmNvbnN0IGxvZ1Byb2dyZXNzID0gKGV2ZW50OiBTaXRlQXVkaXRQcm9ncmVzcykgPT4ge1xuICBpZiAoZXZlbnQucGhhc2UgPT09ICdkaXNjb3ZlcnknICYmIGV2ZW50LnN0YXR1cyA9PT0gJ2RvbmUnKSB7XG4gICAgY29yZS5pbmZvKGBEaXNjb3ZlcmVkICR7ZXZlbnQucGFnZXN9IHBhZ2Uke2V2ZW50LnBhZ2VzID09PSAxID8gJycgOiAncyd9IHRvIGF1ZGl0JHtldmVudC5zb3VyY2UgPT09ICdzaXRlbWFwJyA/ICcgdmlhIHRoZSBzaXRlbWFwJyA6IGV2ZW50LnNvdXJjZSA9PT0gJ2xpbmtzJyA/ICcgdmlhIGhvbWVwYWdlIGxpbmtzJyA6ICcnfSR7ZXZlbnQuZnJhbWV3b3JrID8gYCAoJHtldmVudC5mcmFtZXdvcmt9KWAgOiAnJ31gKTtcbiAgfSBlbHNlIGlmIChldmVudC5waGFzZSA9PT0gJ2F1ZGl0JyAmJiBldmVudC5zdGF0dXMgPT09ICdkb25lJykge1xuICAgIGNvcmUuaW5mbyhgQXVkaXRlZCAke2V2ZW50LmF1ZGl0ZWR9LyR7ZXZlbnQudG90YWx9IHBhZ2Uke2V2ZW50LnRvdGFsID09PSAxID8gJycgOiAncyd9IGluICR7ZXZlbnQubXN9bXNgKTtcbiAgfVxufTtcblxudm9pZCBydW5BY3Rpb24oe1xuICBnZXRJbnB1dDogKG5hbWUpID0+IGNvcmUuZ2V0SW5wdXQobmFtZSksXG4gIGluZm86IChtZXNzYWdlKSA9PiBjb3JlLmluZm8obWVzc2FnZSksXG4gIHdhcm5pbmc6IChtZXNzYWdlKSA9PiBjb3JlLndhcm5pbmcobWVzc2FnZSksXG4gIHNldE91dHB1dDogKG5hbWUsIHZhbHVlKSA9PiBjb3JlLnNldE91dHB1dChuYW1lLCB2YWx1ZSksXG4gIHNldEZhaWxlZDogKG1lc3NhZ2UpID0+IGNvcmUuc2V0RmFpbGVkKG1lc3NhZ2UpLFxuICB2YWxpZGF0ZUFwaUtleSxcbiAgcnVuQXVkaXQ6IChzZXR0aW5ncykgPT4gYXVkaXRTaXRlKHtcbiAgICB1cmw6IHNldHRpbmdzLnVybCxcbiAgICBtYXhQYWdlczogc2V0dGluZ3MubWF4UGFnZXMsXG4gICAgY2hlY2tMaW5rczogc2V0dGluZ3MuY2hlY2tMaW5rcyxcbiAgICBkaXI6IHNldHRpbmdzLmRpcixcbiAgICBoZWFkZXJzOiBzZXR0aW5ncy5oZWFkZXJzLFxuICAgIHJlbGF0aXZlVG86IHByb2Nlc3MuZW52LkdJVEhVQl9XT1JLU1BBQ0UgfHwgcHJvY2Vzcy5jd2QoKSxcbiAgICBvblByb2dyZXNzOiBsb2dQcm9ncmVzcyxcbiAgfSksXG4gIHdyaXRlSm9iU3VtbWFyeTogYXN5bmMgKHN1bW1hcnksIGdhdGUpID0+IHtcbiAgICBjb25zdCBzID0gY29yZS5zdW1tYXJ5XG4gICAgICAuYWRkSGVhZGluZyhnYXRlLnBhc3NlZCA/ICdTRU8gY2hlY2sgcGFzc2VkJyA6ICdTRU8gY2hlY2sgZmFpbGVkJywgMilcbiAgICAgIC5hZGRSYXcoZ2F0ZS5wYXNzZWQgPyAn4pyFIFBhc3NlZCcgOiBg4p2MICR7Z2F0ZS5mYWlsdXJlcy5qb2luKCc7ICcpfWAsIHRydWUpXG4gICAgICAuYWRkVGFibGUoW1xuICAgICAgICBbeyBkYXRhOiAnTWV0cmljJywgaGVhZGVyOiB0cnVlIH0sIHsgZGF0YTogJ1ZhbHVlJywgaGVhZGVyOiB0cnVlIH1dLFxuICAgICAgICBbJ1VSTCcsIHN1bW1hcnkudXJsXSxcbiAgICAgICAgWydTY29yZScsIGAke3N1bW1hcnkuc2NvcmV9LzEwMCR7c3VtbWFyeS5iYXNlbGluZT8uc2NvcmVCZWZvcmUgIT09IHVuZGVmaW5lZCA/IGAgKGJhc2VsaW5lICR7c3VtbWFyeS5iYXNlbGluZS5zY29yZUJlZm9yZX0pYCA6ICcnfWBdLFxuICAgICAgICBbJ1BhZ2VzIGF1ZGl0ZWQnLCBTdHJpbmcoc3VtbWFyeS5wYWdlc0F1ZGl0ZWQpXSxcbiAgICAgICAgWydJc3N1ZXMnLCBgJHtzdW1tYXJ5Lmlzc3Vlc0NvdW50fSR7c3VtbWFyeS5pZ25vcmVkQ291bnQgPyBgICgke3N1bW1hcnkuaWdub3JlZENvdW50fSBpZ25vcmVkKWAgOiAnJ31gXSxcbiAgICAgICAgWydFcnJvcnMnLCBTdHJpbmcoc3VtbWFyeS5lcnJvcnNDb3VudCldLFxuICAgICAgICBbJ1dhcm5pbmdzJywgU3RyaW5nKHN1bW1hcnkud2FybmluZ3NDb3VudCldLFxuICAgICAgICAuLi4oc3VtbWFyeS5iYXNlbGluZSA/IFtbJ05ldyBzaW5jZSBiYXNlbGluZScsIFN0cmluZyhzdW1tYXJ5LmJhc2VsaW5lLmFkZGVkLmxlbmd0aCldLCBbJ0ZpeGVkIHNpbmNlIGJhc2VsaW5lJywgU3RyaW5nKHN1bW1hcnkuYmFzZWxpbmUuZml4ZWQubGVuZ3RoKV1dIDogW10pLFxuICAgICAgXSk7XG4gICAgaWYgKHN1bW1hcnkuYmFzZWxpbmUgJiYgc3VtbWFyeS5iYXNlbGluZS5hZGRlZC5sZW5ndGggPiAwKSB7XG4gICAgICBzLmFkZEhlYWRpbmcoJ05ldyBmaW5kaW5ncycsIDMpLmFkZFJhdyhzdW1tYXJ5LmJhc2VsaW5lLmFkZGVkLnNsaWNlKDAsIDIwKS5tYXAoaXNzdWVMaW5lKS5qb2luKCdcXG4nKSwgdHJ1ZSk7XG4gICAgfVxuICAgIHMuYWRkTGluaygnUG93ZXJlZCBieSBSYW5rQ0xJJywgJ2h0dHBzOi8vcmFua2NsaS5kZXYnKTtcbiAgICBhd2FpdCBzLndyaXRlKCk7XG4gIH0sXG4gIGFubm90YXRlOiAobGV2ZWwsIG1lc3NhZ2UsIHByb3BlcnRpZXMpID0+IHtcbiAgICBjb25zdCBwcm9wcyA9IHsgdGl0bGU6IHByb3BlcnRpZXMudGl0bGUsIC4uLihwcm9wZXJ0aWVzLmZpbGUgJiYgeyBmaWxlOiBwcm9wZXJ0aWVzLmZpbGUsIHN0YXJ0TGluZTogMSB9KSB9O1xuICAgIGlmIChsZXZlbCA9PT0gJ2Vycm9yJykgY29yZS5lcnJvcihtZXNzYWdlLCBwcm9wcyk7XG4gICAgZWxzZSBpZiAobGV2ZWwgPT09ICd3YXJuaW5nJykgY29yZS53YXJuaW5nKG1lc3NhZ2UsIHByb3BzKTtcbiAgICBlbHNlIGNvcmUubm90aWNlKG1lc3NhZ2UsIHByb3BzKTtcbiAgfSxcbiAgdXBzZXJ0UFJDb21tZW50OiBwdWxsUmVxdWVzdFxuICAgID8gYXN5bmMgKGJvZHksIHRva2VuKSA9PiB7XG4gICAgICAgIGNvbnN0IG9jdG9raXQgPSBnaXRodWIuZ2V0T2N0b2tpdCh0b2tlbik7XG4gICAgICAgIGNvbnN0IHsgb3duZXIsIHJlcG8gfSA9IGdpdGh1Yi5jb250ZXh0LnJlcG87XG4gICAgICAgIGNvbnN0IGV4aXN0aW5nID0gYXdhaXQgb2N0b2tpdC5wYWdpbmF0ZShvY3Rva2l0LnJlc3QuaXNzdWVzLmxpc3RDb21tZW50cywgeyBvd25lciwgcmVwbywgaXNzdWVfbnVtYmVyOiBwdWxsUmVxdWVzdC5udW1iZXIsIHBlcl9wYWdlOiAxMDAgfSk7XG4gICAgICAgIGNvbnN0IG1pbmUgPSBleGlzdGluZy5maW5kKGMgPT4gYy5ib2R5Py5zdGFydHNXaXRoKENPTU1FTlRfTUFSS0VSKSk7XG4gICAgICAgIGlmIChtaW5lKSB7XG4gICAgICAgICAgYXdhaXQgb2N0b2tpdC5yZXN0Lmlzc3Vlcy51cGRhdGVDb21tZW50KHsgb3duZXIsIHJlcG8sIGNvbW1lbnRfaWQ6IG1pbmUuaWQsIGJvZHkgfSk7XG4gICAgICAgICAgcmV0dXJuICd1cGRhdGVkJztcbiAgICAgICAgfVxuICAgICAgICBhd2FpdCBvY3Rva2l0LnJlc3QuaXNzdWVzLmNyZWF0ZUNvbW1lbnQoeyBvd25lciwgcmVwbywgaXNzdWVfbnVtYmVyOiBwdWxsUmVxdWVzdC5udW1iZXIsIGJvZHkgfSk7XG4gICAgICAgIHJldHVybiAnY3JlYXRlZCc7XG4gICAgICB9XG4gICAgOiB1bmRlZmluZWQsXG4gIHdyaXRlRmlsZTogKHBhdGgsIGNvbnRlbnQpID0+IHtcbiAgICBta2RpclN5bmMoZGlybmFtZShwYXRoKSwgeyByZWN1cnNpdmU6IHRydWUgfSk7XG4gICAgd3JpdGVGaWxlU3luYyhwYXRoLCBjb250ZW50KTtcbiAgfSxcbiAgc2VuZEFsZXJ0OiBhc3luYyAoY2hhbm5lbCwgd2ViaG9va1VybCwgcGF5bG9hZDogQWxlcnRQYXlsb2FkKSA9PiB7XG4gICAgY29uc3QgYWxlcnQ6IEF1ZGl0QWxlcnRQYXlsb2FkID0ge1xuICAgICAgcHJvamVjdElkOiBgJHtnaXRodWIuY29udGV4dC5yZXBvLm93bmVyfS8ke2dpdGh1Yi5jb250ZXh0LnJlcG8ucmVwb31gLFxuICAgICAgcHJvamVjdE5hbWU6IGdpdGh1Yi5jb250ZXh0LnJlcG8ucmVwbyxcbiAgICAgIHVybDogcGF5bG9hZC51cmwsXG4gICAgICBzY29yZTogcGF5bG9hZC5zY29yZSxcbiAgICAgIGlzc3Vlc0ZvdW5kOiBwYXlsb2FkLmlzc3Vlc0ZvdW5kLFxuICAgICAgZXJyb3JDb3VudDogcGF5bG9hZC5lcnJvckNvdW50LFxuICAgICAgdGltZXN0YW1wOiBuZXcgRGF0ZSgpLnRvSVNPU3RyaW5nKCksXG4gICAgfTtcbiAgICBjb25zdCBzZW5kID0gY2hhbm5lbCA9PT0gJ3NsYWNrJyA/IHNlbmRTbGFja0FsZXJ0IDogc2VuZERpc2NvcmRBbGVydDtcbiAgICBjb25zdCByZXN1bHQgPSBhd2FpdCBzZW5kKHdlYmhvb2tVcmwsICdlcnJvcicsIGFsZXJ0KTtcbiAgICBpZiAoIXJlc3VsdC5zdWNjZXNzKSB0aHJvdyBuZXcgRXJyb3IocmVzdWx0LmVycm9yIHx8IGAke2NoYW5uZWx9IHdlYmhvb2sgZmFpbGVkYCk7XG4gIH0sXG4gIGN3ZDogcHJvY2Vzcy5lbnYuR0lUSFVCX1dPUktTUEFDRSB8fCBwcm9jZXNzLmN3ZCgpLFxufSk7XG4iXX0=
 
 //# sourceMappingURL=index.js.map
