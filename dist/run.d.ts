@@ -15,7 +15,10 @@ export interface ApiValidationResult {
 }
 export interface AlertPayload {
     url: string;
-    score: number;
+    /** null when the page has no score (it could not be fetched); notScored says why. */
+    score: number | null;
+    notScored?: string;
+    fetchStatus?: number | null;
     issuesFound: number;
     errorCount: number;
     failed: boolean;
