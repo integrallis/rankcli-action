@@ -41,12 +41,18 @@ export interface ActionInputs {
     warnings: string[];
 }
 export interface CategorySummary {
-    score: number;
+    /** Null when the category was not measured (the page could not be fetched). */
+    score: number | null;
     issues: number;
 }
 export interface AuditSummary {
     url: string;
-    score: number;
+    /** Null when the primary page could not be fetched: it has no score (rankcli #78, #84). */
+    score: number | null;
+    /** Why there is no score, e.g. "the page could not be fetched (HTTP 403)". Set when score is null. */
+    notScored?: string;
+    /** The status the primary page answered with when it could not be fetched; null for no response. */
+    fetchStatus?: number | null;
     issuesCount: number;
     errorsCount: number;
     warningsCount: number;
@@ -73,6 +79,20 @@ type GetInputFn = (name: string) => string;
  * Parses action inputs from the GitHub Actions environment
  */
 export declare function parseInputs(getInput: GetInputFn): ActionInputs;
+type ScoreKey = Exclude<keyof HealthScore, 'notMeasured'>;
+/**
+ * Whether the primary page has a score. A page that could not be fetched (unreachable or an
+ * error status) has none: the engine lists 'overall' in healthScore.notMeasured and reports the
+ * fetch failure as pageFailure. `notMeasured` holds every score that is only a 0 placeholder.
+ */
+export declare function scoreState(result: Pick<SiteAuditResult, 'pageFailure' | 'primaryReport'>): {
+    scored: boolean;
+    reason?: string;
+    fetchStatus?: number | null;
+    notMeasured: Set<ScoreKey>;
+};
+/** The score as the summary and the comment print it: "72/100" or "Not scored: <reason>". */
+export declare function formatScore(summary: Pick<AuditSummary, 'score' | 'notScored'>): string;
 /** The audit, as the summary, the comment and the outputs see it. */
 export declare function summarize(url: string, result: SiteAuditResult, issues: AuditIssue[], extras: Pick<AuditSummary, 'baseline' | 'ignoredCount' | 'dir'>): AuditSummary;
 /** Whether this run posts (or updates) the PR comment. */
